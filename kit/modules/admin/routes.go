@@ -36,6 +36,7 @@ type server struct {
 	audit    adminx.AuditRepo
 	settings *settingsx.Store
 	pages    []Page
+	roles    roleCatalog
 	tmpl     map[string]*template.Template
 	login    *template.Template
 	brand    string // the name in the menu when the theme brands it
@@ -55,6 +56,7 @@ func NewServer(cfg Config, service string, auth *adminx.Auth, users adminx.UserR
 		auth: auth, users: users, audit: aud, settings: settings, pages: pages,
 		tmpl: make(map[string]*template.Template, len(contentTemplates)),
 	}
+	s.roles = newRoleCatalog(cfg.Roles, pages, s.t("Everything, including accounts and settings"))
 	if cfg.Theme.branded() {
 		s.brand = cmp.Or(cfg.Theme.Brand, service)
 	}
@@ -62,7 +64,7 @@ func NewServer(cfg Config, service string, auth *adminx.Auth, users adminx.UserR
 	funcs := template.FuncMap{"t": s.t, "lang": func() string { return s.language() }, "themeCSS": func() template.CSS { return css }}
 	for name, content := range contentTemplates {
 		s.tmpl[name] = template.Must(template.New(name).Funcs(funcs).Parse(
-			pageSrc + auditTableTmpl + `{{define "content"}}` + content + `{{end}}`))
+			pageSrc + auditTableTmpl + roleBoxesTmpl + `{{define "content"}}` + content + `{{end}}`))
 	}
 	s.login = template.Must(template.New("login").Funcs(funcs).Parse(pageSrc))
 	return s.routes()
@@ -301,17 +303,76 @@ func (s *server) showUsers(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, user, "users", s.t("Accounts"), map[string]any{"Users": users})
+	rows := make([]userRow, 0, len(users))
+	for _, u := range users {
+		rows = append(rows, userRow{User: u, Choices: s.roleChoices(u.Roles)})
+	}
+	s.render(w, r, user, "users", s.t("Accounts"), map[string]any{
+		"Users": rows, "NewChoices": s.roleChoices(nil), "Catalog": s.roles.roles,
+	})
+}
+
+// userRow is an account in the list with the role checkboxes of its form.
+type userRow struct {
+	adminx.User
+	Choices []roleChoice
+}
+
+// roleChoice is a role checkbox: what the role is for, the pages it opens and whether
+// the account has it.
+type roleChoice struct {
+	Name, Description string
+	Pages             []string
+	Checked, Unknown  bool
+}
+
+// roleChoices lists every role an account may have, with the ones it has checked. A role
+// the account has but the project no longer knows stays on the list, marked unknown.
+func (s *server) roleChoices(have []string) []roleChoice {
+	out := make([]roleChoice, 0, len(s.roles.roles))
+	for _, r := range s.roles.roles {
+		out = append(out, roleChoice{Name: r.Name, Description: r.Description, Pages: s.rolePages(r), Checked: slices.Contains(have, r.Name)})
+	}
+	for _, name := range have {
+		if !s.roles.Known(name) {
+			out = append(out, roleChoice{Name: name, Checked: true, Unknown: true})
+		}
+	}
+	return out
+}
+
+// rolePages are the page titles a role opens; admin opens them all.
+func (s *server) rolePages(r RoleInfo) []string {
+	if !r.Builtin {
+		return r.Pages
+	}
+	return []string{s.t("all pages")}
+}
+
+// formRoles reads the checked roles and refuses the ones the project does not know.
+func (s *server) formRoles(r *http.Request) ([]string, error) {
+	var roles []string
+	for _, name := range r.Form["roles"] {
+		if name = strings.TrimSpace(name); name != "" && !slices.Contains(roles, name) {
+			roles = append(roles, name)
+		}
+	}
+	for _, name := range roles {
+		if !s.roles.Known(name) {
+			return nil, fmt.Errorf(s.t("unknown role %q"), name)
+		}
+	}
+	return roles, nil
 }
 
 func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 	actor, _ := UserFrom(r.Context())
 
-	var roles []string
-	for _, role := range strings.Split(r.FormValue("roles"), ",") {
-		if role = strings.TrimSpace(role); role != "" {
-			roles = append(roles, role)
-		}
+	_ = r.ParseForm()
+	roles, err := s.formRoles(r)
+	if err != nil {
+		s.back(w, r, "users", "", err.Error())
+		return
 	}
 	created, err := s.auth.CreateAccount(r.Context(), adminx.NewAccount{
 		Email: r.FormValue("email"), Phone: r.FormValue("phone"), Username: r.FormValue("username"),
@@ -332,7 +393,22 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		s.back(w, r, "users", "", err.Error())
 		return
 	}
-	if err := s.auth.UpdateLogins(r.Context(), target.ID, r.FormValue("email"), r.FormValue("phone"), r.FormValue("username")); err != nil {
+	// The form of the page always sends roles_form: with no box checked there is no
+	// roles field at all. A request without it (an old client) leaves the roles alone.
+	roles, details := target.Roles, "logins"
+	if r.FormValue("roles_form") != "" {
+		if roles, err = s.formRoles(r); err != nil {
+			s.back(w, r, "users", "", err.Error())
+			return
+		}
+		// Taking admin from yourself would drop you out of this page.
+		if target.ID == actor.ID && slices.Contains(target.Roles, adminx.RoleAdmin) && !slices.Contains(roles, adminx.RoleAdmin) {
+			s.back(w, r, "users", "", s.t("you cannot take the admin role from your own account"))
+			return
+		}
+		details = "logins; roles: " + strings.Join(roles, ", ")
+	}
+	if err := s.auth.UpdateAccount(r.Context(), target.ID, r.FormValue("email"), r.FormValue("phone"), r.FormValue("username"), roles); err != nil {
 		s.back(w, r, "users", "", err.Error())
 		return
 	}
@@ -341,7 +417,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.record(r, actor, adminx.ActionUserUpdate, updated.Name(), "logins")
+	s.record(r, actor, adminx.ActionUserUpdate, updated.Name(), details)
 	s.back(w, r, "users", fmt.Sprintf(s.t("%s updated"), updated.Name()), "")
 }
 

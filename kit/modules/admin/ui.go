@@ -237,6 +237,10 @@ var contentTemplates = map[string]string{
 {{end}}
 `,
 	"users": `
+<style>
+fieldset.roles { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .35rem; flex-basis: 100%; }
+label.role { display: flex; flex-wrap: wrap; gap: .1rem .5rem; align-items: baseline; font-size: .9rem; }
+</style>
 <table>
   <tr><th>{{t "Email"}}</th><th>{{t "Phone"}}</th><th>{{t "Username"}}</th><th>{{t "Roles"}}</th><th>{{t "State"}}</th><th>{{t "Last sign in"}}</th><th></th></tr>
   {{range .Data.Users}}
@@ -254,6 +258,8 @@ var contentTemplates = map[string]string{
         <input name="email" type="text" value="{{.Email}}" placeholder="{{t "email"}}">
         <input name="phone" type="text" value="{{.Phone}}" placeholder="{{t "phone"}}">
         <input name="username" type="text" value="{{.Username}}" placeholder="{{t "username"}}">
+        <input type="hidden" name="roles_form" value="1">
+        {{template "role-boxes" .Choices}}
         <button>{{t "Save"}}</button>
       </form>
       <form method="post" action="/users/toggle">
@@ -271,6 +277,19 @@ var contentTemplates = map[string]string{
   {{end}}
 </table>
 
+<h2>{{t "Roles"}}</h2>
+<p class="muted">{{t "An account gets access to the pages of the roles it has. Tick the roles when you add or edit an account."}}</p>
+<table>
+  <tr><th>{{t "Role"}}</th><th>{{t "What it is for"}}</th><th>{{t "Pages"}}</th></tr>
+  {{range .Data.Catalog}}
+  <tr>
+    <td><code>{{.Name}}</code></td>
+    <td>{{if .Description}}{{.Description}}{{else}}<span class="muted">{{t "no description"}}</span>{{end}}</td>
+    <td>{{range $i, $p := .Pages}}{{if $i}}, {{end}}{{$p}}{{end}}</td>
+  </tr>
+  {{end}}
+</table>
+
 <h2>{{t "Add an account"}}</h2>
 <form method="post" action="/users/create" class="row">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -278,7 +297,7 @@ var contentTemplates = map[string]string{
   <input name="phone" type="text" placeholder="{{t "phone"}}">
   <input name="username" type="text" placeholder="{{t "username"}}">
   <input name="password" type="password" placeholder="{{t "password"}}" required>
-  <input name="roles" placeholder="{{t "roles, comma separated"}}">
+  {{template "role-boxes" .Data.NewChoices}}
   <button>{{t "Add"}}</button>
 </form>
 `,
@@ -291,6 +310,21 @@ var contentTemplates = map[string]string{
 <p>{{t "The page needs a role this account does not have."}}</p>
 `,
 }
+
+const roleBoxesTmpl = `
+{{define "role-boxes"}}
+<fieldset class="roles">
+  {{range .}}
+  <label class="role">
+    <input type="checkbox" name="roles" value="{{.Name}}"{{if .Checked}} checked{{end}}>
+    <code>{{.Name}}</code>{{if .Unknown}} <span class="muted">({{t "unknown role"}})</span>{{end}}
+    {{if .Description}}<span class="muted">{{.Description}}</span>{{end}}
+    {{if .Pages}}<span class="muted">{{t "Pages"}}: {{range $i, $p := .Pages}}{{if $i}}, {{end}}{{$p}}{{end}}</span>{{end}}
+  </label>
+  {{end}}
+</fieldset>
+{{end}}
+`
 
 const auditTableTmpl = `
 {{define "audit-table"}}
