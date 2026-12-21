@@ -220,6 +220,10 @@ Fixes of v0.10.0 found on the upgrade of wallet-damdala from v0.9.1.
 
 What a codemod cannot do, by the version that brings it. Names in backticks are the ones `scripts/apicheck.sh` matches with incompatible changes.
 
+### v0.14.0
+
+- `kit/modules/admin.Config`, `kit/modules/admin.Module` — no longer comparable: `Config` holds the registered roles, a slice. A comparison with `==` or a use as a map key does not compile; compare the fields that matter instead. Nothing in the generated wiring compares them.
+
 ### v0.10.0
 
 The platform's OpenAPI generator is the default; the codemod `openapi.gnostic` moves gnostic annotations to the platform's options and reports what it cannot move:

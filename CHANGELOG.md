@@ -2,9 +2,17 @@
 
 Changes by release. What a project or its clients see differently, with how to keep the old behaviour, is in [docs/upgrades.md](docs/upgrades.md#behaviour-changes); manual steps of an upgrade are there too. Releases before v0.11.0 are described only there.
 
+## v0.14.1
+
+Upgrade with `platformgo upgrade v0.14.1`. Documentation only: v0.14.0 is not fully backward compatible, as its entry said.
+
+### Fixed
+
+- `docs/upgrades.md`: the manual step of v0.14.0 — `admin.Config` and `admin.Module` are no longer comparable, since `Config` holds the registered roles. The API check of the v0.14.0 tag failed without it.
+
 ## v0.14.0
 
-Backward compatible: the API of `kit` only grows. Upgrade with `platformgo upgrade v0.14.0`. One behaviour changes, see docs/upgrades.md: the server accepts only known roles.
+Upgrade with `platformgo upgrade v0.14.0`. One incompatible change: `admin.Config` and `admin.Module` are no longer comparable (manual step in docs/upgrades.md). One behaviour changes, see docs/upgrades.md: the server accepts only known roles.
 
 ### Added
 
