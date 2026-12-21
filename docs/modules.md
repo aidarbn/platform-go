@@ -28,7 +28,7 @@ modules:
   admin: {}
 ```
 
-Everything else is an environment parameter: `ADMIN_ADDR` (`127.0.0.1:8081` by default, so the panel is not on the public network), `ADMIN_SESSION_TTL`, `ADMIN_INSECURE_COOKIES` for local development over plain HTTP, and `ADMIN_BOOTSTRAP_EMAIL` with `ADMIN_BOOTSTRAP_PASSWORD`, which create the first account while there are none.
+Everything else is an environment parameter: `ADMIN_ADDR` (`127.0.0.1:8081` by default, so the panel is not on the public network), `ADMIN_SESSION_TTL`, `ADMIN_INSECURE_COOKIES` for local development over plain HTTP, and `ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_PHONE` and `ADMIN_BOOTSTRAP_EMAIL` (at least one of them) with `ADMIN_BOOTSTRAP_PASSWORD`, which create the first account while there are none. An account signs in with any of its email, phone and username in one "Login" field, and `/users` creates and edits the three (at least one stays; each is unique among live accounts). Accounts are deleted softly (`deleted_at`); a username is 3 to 32 characters of `a-z 0-9 . _ -` starting with a letter, a phone is stored as `+` and 10 to 15 digits (`8` and 10 digits mean `+7`).
 
 Out of the box: sign in with a password, roles, accounts, an append-only audit log, business settings pages built from the schema, and an overview. The panel is server rendered HTML with no external assets — it opens on a locked down network — and it creates no files in the project. The menu is a sidebar that turns into a bar on top on a phone, and the panel follows the light or dark theme of the system unless a project theme pins it (below).
 

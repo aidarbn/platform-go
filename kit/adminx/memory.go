@@ -2,8 +2,8 @@ package adminx
 
 import (
 	"context"
-	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -23,30 +23,70 @@ func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{sessions: make(map[string]Session), nextID: 1}
 }
 
-// ByEmail returns an account by address.
+// ByEmail returns a live account by address.
 func (s *MemoryStore) ByEmail(_ context.Context, email string) (User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	email = NormalizeEmail(email)
 	for _, u := range s.users {
-		if u.Email == NormalizeEmail(email) {
+		if u.DeletedAt.IsZero() && email != "" && u.Email == email {
 			return u, nil
 		}
 	}
 	return User{}, ErrNoUser
 }
 
-// ByID returns an account by id.
+// ByLogin returns a live account by an email, a phone or a username.
+func (s *MemoryStore) ByLogin(_ context.Context, login string) (User, error) {
+	kind, value, err := ParseLogin(login)
+	if err != nil {
+		return User{}, ErrNoUser
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, u := range s.users {
+		if !u.DeletedAt.IsZero() {
+			continue
+		}
+		if (kind == LoginEmail && u.Email == value) ||
+			(kind == LoginPhone && u.Phone == value) ||
+			(kind == LoginUsername && u.Username == value) {
+			return u, nil
+		}
+	}
+	return User{}, ErrNoUser
+}
+
+// ByID returns a live account by id.
 func (s *MemoryStore) ByID(_ context.Context, id int64) (User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	for _, u := range s.users {
-		if u.ID == id {
+		if u.ID == id && u.DeletedAt.IsZero() {
 			return u, nil
 		}
 	}
 	return User{}, ErrNoUser
+}
+
+// taken reports whether a live account other than skip already has one of the logins
+// of u. The caller holds the lock.
+func (s *MemoryStore) taken(u User, skip int64) bool {
+	for _, other := range s.users {
+		if other.ID == skip || !other.DeletedAt.IsZero() {
+			continue
+		}
+		if (u.Email != "" && other.Email == u.Email) ||
+			(u.Phone != "" && other.Phone == u.Phone) ||
+			(u.Username != "" && other.Username == u.Username) {
+			return true
+		}
+	}
+	return false
 }
 
 // Create adds an account.
@@ -55,10 +95,11 @@ func (s *MemoryStore) Create(_ context.Context, u User) (User, error) {
 	defer s.mu.Unlock()
 
 	u.Email = NormalizeEmail(u.Email)
-	for _, other := range s.users {
-		if other.Email == u.Email {
-			return User{}, fmt.Errorf("adminx: %s already exists", u.Email)
-		}
+	if u.Email == "" && u.Phone == "" && u.Username == "" {
+		return User{}, ErrNoLogin
+	}
+	if s.taken(u, 0) {
+		return User{}, ErrLoginTaken
 	}
 	u.ID = s.nextID
 	s.nextID++
@@ -66,13 +107,20 @@ func (s *MemoryStore) Create(_ context.Context, u User) (User, error) {
 	return u, nil
 }
 
-// Update replaces an account.
+// Update replaces a live account.
 func (s *MemoryStore) Update(_ context.Context, u User) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if u.Email == "" && u.Phone == "" && u.Username == "" {
+		return ErrNoLogin
+	}
 	for i, other := range s.users {
-		if other.ID == u.ID {
+		if other.ID == u.ID && other.DeletedAt.IsZero() {
+			if s.taken(u, u.ID) {
+				return ErrLoginTaken
+			}
+			u.DeletedAt = time.Time{}
 			s.users[i] = u
 			return nil
 		}
@@ -80,33 +128,37 @@ func (s *MemoryStore) Update(_ context.Context, u User) error {
 	return ErrNoUser
 }
 
-// List returns the accounts ordered by address.
+// List returns the live accounts ordered by name.
 func (s *MemoryStore) List(context.Context) ([]User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	out := slices.Clone(s.users)
-	slices.SortFunc(out, func(a, b User) int {
-		switch {
-		case a.Email < b.Email:
-			return -1
-		case a.Email > b.Email:
-			return 1
-		default:
-			return 0
+	out := make([]User, 0, len(s.users))
+	for _, u := range s.users {
+		if u.DeletedAt.IsZero() {
+			out = append(out, u)
 		}
-	})
+	}
+	slices.SortFunc(out, func(a, b User) int { return strings.Compare(a.Name(), b.Name()) })
 	return out, nil
 }
 
-// Delete removes an account together with its sessions.
+// Delete marks an account deleted and disabled, and removes its sessions. The row stays,
+// like in the database.
 func (s *MemoryStore) Delete(_ context.Context, id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	before := len(s.users)
-	s.users = slices.DeleteFunc(s.users, func(u User) bool { return u.ID == id })
-	if len(s.users) == before {
+	found := false
+	for i, u := range s.users {
+		if u.ID == id && u.DeletedAt.IsZero() {
+			s.users[i].DeletedAt = time.Now()
+			s.users[i].Disabled = true
+			found = true
+			break
+		}
+	}
+	if !found {
 		return ErrNoUser
 	}
 	for key, session := range s.sessions {

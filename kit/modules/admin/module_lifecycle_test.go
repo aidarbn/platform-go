@@ -29,6 +29,8 @@ func TestLoadReadsTheEnvironment(t *testing.T) {
 	t.Setenv("ADMIN_SESSION_TTL", "2h")
 	t.Setenv("ADMIN_INSECURE_COOKIES", "true")
 	t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "root@example.com")
+	t.Setenv("ADMIN_BOOTSTRAP_PHONE", "+77010000000")
+	t.Setenv("ADMIN_BOOTSTRAP_USERNAME", "root")
 	t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "secret")
 	t.Setenv("ADMIN_LANGUAGE", "ru")
 	l := confx.New("")
@@ -37,7 +39,7 @@ func TestLoadReadsTheEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Addr != "0.0.0.0:9000" || cfg.SessionTTL != 2*time.Hour || !cfg.Insecure ||
-		cfg.BootstrapEmail != "root@example.com" || cfg.BootstrapPassword != "secret" || cfg.Language != "ru" {
+		cfg.BootstrapEmail != "root@example.com" || cfg.BootstrapPhone != "+77010000000" || cfg.BootstrapUsername != "root" || cfg.BootstrapPassword != "secret" || cfg.Language != "ru" {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 }
@@ -182,6 +184,14 @@ func TestBootstrap(t *testing.T) {
 	err := admin.New(admin.Config{BootstrapEmail: "   ", BootstrapPassword: "first-password"}).Init(ctx, appWithPool(pool))
 	if err == nil || !strings.Contains(err.Error(), "create the first account") {
 		t.Fatalf("blank email: %v", err)
+	}
+
+	// The first account may have only a username.
+	if err := admin.New(admin.Config{BootstrapUsername: "Superadmin", BootstrapPassword: "first-password"}).Init(ctx, appWithPool(pool)); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := admin.NewUserRepo(pool).(adminx.LoginRepo).ByLogin(ctx, "superadmin"); err != nil || !u.Has(adminx.RoleAdmin) {
+		t.Fatalf("bootstrap by username: %+v, %v", u, err)
 	}
 
 	// A broken table stops the start instead of hiding the panel.

@@ -3,7 +3,7 @@ package admin
 // translations of the panel, keyed by the English text. A missing text stays English.
 var translations = map[string]map[string]string{
 	"ru": {
-		"Sign in": "Вход", "Sign out": "Выйти", "Email": "Почта", "Password": "Пароль",
+		"Sign in": "Вход", "Sign out": "Выйти", "Email": "Почта", "Phone": "Телефон", "Username": "Username", "Login": "Логин", "phone": "телефон", "username": "username", "%s updated": "%s обновлена", "Password": "Пароль",
 		"Signed in as": "Вы вошли как", "roles": "роли", "Business settings": "Бизнес-настройки",
 		"changed": "изменено", "the settings module is off": "модуль настроек выключен", "Accounts": "Учётные записи",
 		"Recent actions": "Последние действия", "The project has no business settings: describe them in settings.yaml.": "У проекта нет бизнес-настроек: опишите их в settings.yaml.",
@@ -22,7 +22,7 @@ var translations = map[string]map[string]string{
 		"you cannot delete your own account":        "нельзя удалить свою учётную запись",
 		"the form has expired, open the page again": "форма устарела, откройте страницу заново",
 		"The account is disabled.":                  "Учётная запись отключена.",
-		"Wrong email or password.":                  "Неверная почта или пароль.",
+		"Wrong login or password.":                  "Неверный логин или пароль.",
 	},
 }
 

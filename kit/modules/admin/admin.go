@@ -47,6 +47,8 @@ type Config struct {
 	// BootstrapEmail and BootstrapPassword create the first account when the table is
 	// empty. Without them a fresh installation has nobody to log in as.
 	BootstrapEmail    string
+	BootstrapPhone    string
+	BootstrapUsername string
 	BootstrapPassword string
 
 	// Language of the panel: en or ru.
@@ -64,6 +66,8 @@ func Load(l *confx.Loader) Config {
 		SessionTTL:        l.Duration("ADMIN_SESSION_TTL", adminx.DefaultSessionTTL),
 		Insecure:          l.Bool("ADMIN_INSECURE_COOKIES", false),
 		BootstrapEmail:    l.String("ADMIN_BOOTSTRAP_EMAIL", ""),
+		BootstrapPhone:    l.String("ADMIN_BOOTSTRAP_PHONE", ""),
+		BootstrapUsername: l.String("ADMIN_BOOTSTRAP_USERNAME", ""),
 		BootstrapPassword: l.String("ADMIN_BOOTSTRAP_PASSWORD", ""),
 		Language:          language(l),
 	}
@@ -215,16 +219,19 @@ func (m *Module) bootstrap(ctx context.Context) error {
 		return nil
 	}
 
-	if m.cfg.BootstrapEmail == "" || m.cfg.BootstrapPassword == "" {
-		m.log.Warn("the admin panel has no accounts: set ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD")
+	if (m.cfg.BootstrapEmail == "" && m.cfg.BootstrapPhone == "" && m.cfg.BootstrapUsername == "") || m.cfg.BootstrapPassword == "" {
+		m.log.Warn("the admin panel has no accounts: set ADMIN_BOOTSTRAP_USERNAME (or _EMAIL, _PHONE) and ADMIN_BOOTSTRAP_PASSWORD")
 		return nil
 	}
 
-	user, err := m.auth.CreateUser(ctx, m.cfg.BootstrapEmail, m.cfg.BootstrapPassword, []string{adminx.RoleAdmin})
+	user, err := m.auth.CreateAccount(ctx, adminx.NewAccount{
+		Email: m.cfg.BootstrapEmail, Phone: m.cfg.BootstrapPhone, Username: m.cfg.BootstrapUsername,
+		Password: m.cfg.BootstrapPassword, Roles: []string{adminx.RoleAdmin},
+	})
 	if err != nil {
 		return fmt.Errorf("admin: create the first account: %w", err)
 	}
-	m.log.Info("the first admin account is created", "email", user.Email,
+	m.log.Info("the first admin account is created", "account", user.Name(),
 		"note", "change the password")
 	return nil
 }

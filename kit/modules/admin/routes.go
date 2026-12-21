@@ -81,6 +81,7 @@ func (s *server) routes() http.Handler {
 	mux.Handle("POST /settings/reset", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.resetSetting)))
 	mux.Handle("GET /users", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.showUsers)))
 	mux.Handle("POST /users/create", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.createUser)))
+	mux.Handle("POST /users/update", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.updateUser)))
 	mux.Handle("POST /users/toggle", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.toggleUser)))
 	mux.Handle("POST /users/delete", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.deleteUser)))
 	mux.Handle("GET /audit", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.showAudit)))
@@ -155,11 +156,15 @@ func (s *server) showLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) doLogin(w http.ResponseWriter, r *http.Request) {
 	next := r.FormValue("next")
+	login := r.FormValue("login")
+	if login == "" {
+		login = r.FormValue("email")
+	}
 	token, err := s.auth.Login(r.Context(),
-		r.FormValue("email"), r.FormValue("password"), clientIP(r), r.UserAgent())
+		login, r.FormValue("password"), clientIP(r), r.UserAgent())
 
 	if err != nil {
-		s.log.Info("failed sign in attempt", "email", adminx.NormalizeEmail(r.FormValue("email")), "ip", clientIP(r), "err", err)
+		s.log.Info("failed sign in attempt", "login", strings.ToLower(strings.TrimSpace(login)), "ip", clientIP(r), "err", err)
 		w.WriteHeader(http.StatusUnauthorized)
 		s.renderLogin(w, r, next, loginError(err))
 		return
@@ -170,7 +175,7 @@ func (s *server) doLogin(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.record(r, user, adminx.ActionLogin, user.Email, "")
+	s.record(r, user, adminx.ActionLogin, user.Name(), "")
 
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
@@ -191,7 +196,7 @@ func loginError(err error) string {
 	case errors.Is(err, adminx.ErrUserDisabled):
 		return "The account is disabled."
 	default:
-		return "Wrong email or password."
+		return "Wrong login or password."
 	}
 }
 
@@ -201,7 +206,7 @@ func (s *server) doLogout(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.record(r, user, adminx.ActionLogout, user.Email, "")
+	s.record(r, user, adminx.ActionLogout, user.Name(), "")
 	s.clearCookie(w)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
@@ -265,7 +270,7 @@ func (s *server) setSetting(w http.ResponseWriter, r *http.Request) {
 		before = s.settings.Raw(def.Key)
 	}
 
-	if err := s.settings.Set(r.Context(), key, value, user.Email); err != nil {
+	if err := s.settings.Set(r.Context(), key, value, user.Name()); err != nil {
 		s.back(w, r, "settings", "", err.Error())
 		return
 	}
@@ -281,7 +286,7 @@ func (s *server) resetSetting(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := r.FormValue("key")
-	if err := s.settings.Reset(r.Context(), key, user.Email); err != nil {
+	if err := s.settings.Reset(r.Context(), key, user.Name()); err != nil {
 		s.back(w, r, "settings", "", err.Error())
 		return
 	}
@@ -308,13 +313,36 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 			roles = append(roles, role)
 		}
 	}
-	created, err := s.auth.CreateUser(r.Context(), r.FormValue("email"), r.FormValue("password"), roles)
+	created, err := s.auth.CreateAccount(r.Context(), adminx.NewAccount{
+		Email: r.FormValue("email"), Phone: r.FormValue("phone"), Username: r.FormValue("username"),
+		Password: r.FormValue("password"), Roles: roles,
+	})
 	if err != nil {
 		s.back(w, r, "users", "", err.Error())
 		return
 	}
-	s.record(r, actor, adminx.ActionUserCreate, created.Email, strings.Join(roles, ", "))
-	s.back(w, r, "users", fmt.Sprintf(s.t("%s added"), created.Email), "")
+	s.record(r, actor, adminx.ActionUserCreate, created.Name(), strings.Join(roles, ", "))
+	s.back(w, r, "users", fmt.Sprintf(s.t("%s added"), created.Name()), "")
+}
+
+func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
+	actor, _ := UserFrom(r.Context())
+	target, err := s.formUser(r)
+	if err != nil {
+		s.back(w, r, "users", "", err.Error())
+		return
+	}
+	if err := s.auth.UpdateLogins(r.Context(), target.ID, r.FormValue("email"), r.FormValue("phone"), r.FormValue("username")); err != nil {
+		s.back(w, r, "users", "", err.Error())
+		return
+	}
+	updated, err := s.users.ByID(r.Context(), target.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.record(r, actor, adminx.ActionUserUpdate, updated.Name(), "logins")
+	s.back(w, r, "users", fmt.Sprintf(s.t("%s updated"), updated.Name()), "")
 }
 
 func (s *server) toggleUser(w http.ResponseWriter, r *http.Request) {
@@ -340,8 +368,8 @@ func (s *server) toggleUser(w http.ResponseWriter, r *http.Request) {
 	if target.Disabled {
 		state, message = "disabled", s.t("%s disabled")
 	}
-	s.record(r, actor, adminx.ActionUserUpdate, target.Email, state)
-	s.back(w, r, "users", fmt.Sprintf(message, target.Email), "")
+	s.record(r, actor, adminx.ActionUserUpdate, target.Name(), state)
+	s.back(w, r, "users", fmt.Sprintf(message, target.Name()), "")
 }
 
 func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -359,8 +387,8 @@ func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		s.back(w, r, "users", "", err.Error())
 		return
 	}
-	s.record(r, actor, adminx.ActionUserDelete, target.Email, "")
-	s.back(w, r, "users", fmt.Sprintf(s.t("%s deleted"), target.Email), "")
+	s.record(r, actor, adminx.ActionUserDelete, target.Name(), "")
+	s.back(w, r, "users", fmt.Sprintf(s.t("%s deleted"), target.Name()), "")
 }
 
 func (s *server) formUser(r *http.Request) (adminx.User, error) {
@@ -393,7 +421,7 @@ func (s *server) showAudit(w http.ResponseWriter, r *http.Request) {
 // already happened, so it is logged rather than returned.
 func (s *server) record(r *http.Request, user adminx.User, action, target, details string) {
 	err := s.audit.Add(r.Context(), adminx.AuditEntry{
-		At: time.Now(), Actor: user.Email, Action: action,
+		At: time.Now(), Actor: user.Name(), Action: action,
 		Target: target, Details: details, IP: clientIP(r),
 	})
 	if err != nil {

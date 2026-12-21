@@ -133,7 +133,7 @@ td.row > form { display: inline-block; margin: 0 .35rem .35rem 0; }
     {{- range .Nav}}{{if .Sep}}<span class="sep" role="separator"></span>{{end}}<a href="{{.Path}}"{{if .Active}} class="on"{{end}}>{{.Title}}</a>{{end}}
   </nav>
   <div class="me">
-    <span class="email" title="{{.User.Email}}">{{.User.Email}}</span>
+    <span class="email" title="{{.User.Name}}">{{.User.Name}}</span>
     <form method="post" action="/logout">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button>{{t "Sign out"}}</button>
@@ -164,8 +164,8 @@ td.row > form { display: inline-block; margin: 0 .35rem .35rem 0; }
 {{- with .Error}}<p class="banner error">{{.}}</p>{{end}}
 <form method="post">
   <input type="hidden" name="next" value="{{.Next}}">
-  <label for="email">{{t "Email"}}</label>
-  <input id="email" name="email" type="email" autocomplete="username" autofocus required>
+  <label for="login">{{t "Login"}}</label>
+  <input id="login" name="login" type="text" autocomplete="username" autofocus required>
   <label for="password">{{t "Password"}}</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
   <button>{{t "Sign in"}}</button>
@@ -179,7 +179,7 @@ td.row > form { display: inline-block; margin: 0 .35rem .35rem 0; }
 // Every page is one template that fills the content block of the layout.
 var contentTemplates = map[string]string{
 	"index": `
-<p class="muted">{{t "Signed in as"}} {{.User.Email}}{{if .User.Roles}}, {{t "roles"}}: {{range $i, $r := .User.Roles}}{{if $i}}, {{end}}<code>{{$r}}</code>{{end}}{{end}}.</p>
+<p class="muted">{{t "Signed in as"}} {{.User.Name}}{{if .User.Roles}}, {{t "roles"}}: {{range $i, $r := .User.Roles}}{{if $i}}, {{end}}<code>{{$r}}</code>{{end}}{{end}}.</p>
 <div class="cards">
   <div class="card">
     <div class="label">{{t "Business settings"}}</div>
@@ -238,14 +238,24 @@ var contentTemplates = map[string]string{
 `,
 	"users": `
 <table>
-  <tr><th>{{t "Email"}}</th><th>{{t "Roles"}}</th><th>{{t "State"}}</th><th>{{t "Last sign in"}}</th><th></th></tr>
+  <tr><th>{{t "Email"}}</th><th>{{t "Phone"}}</th><th>{{t "Username"}}</th><th>{{t "Roles"}}</th><th>{{t "State"}}</th><th>{{t "Last sign in"}}</th><th></th></tr>
   {{range .Data.Users}}
   <tr>
     <td>{{.Email}}</td>
+    <td>{{.Phone}}</td>
+    <td>{{.Username}}</td>
     <td>{{range $i, $r := .Roles}}{{if $i}}, {{end}}<code>{{$r}}</code>{{end}}</td>
     <td>{{if .Disabled}}<span class="muted">{{t "disabled"}}</span>{{else}}{{t "active"}}{{end}}</td>
     <td class="muted">{{if .LastLoginAt.IsZero}}{{t "never"}}{{else}}{{.LastLoginAt.Format "2006-01-02 15:04"}}{{end}}</td>
     <td class="row">
+      <form method="post" action="/users/update" class="row">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <input name="email" type="text" value="{{.Email}}" placeholder="{{t "email"}}">
+        <input name="phone" type="text" value="{{.Phone}}" placeholder="{{t "phone"}}">
+        <input name="username" type="text" value="{{.Username}}" placeholder="{{t "username"}}">
+        <button>{{t "Save"}}</button>
+      </form>
       <form method="post" action="/users/toggle">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="id" value="{{.ID}}">
@@ -264,7 +274,9 @@ var contentTemplates = map[string]string{
 <h2>{{t "Add an account"}}</h2>
 <form method="post" action="/users/create" class="row">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <input name="email" type="email" placeholder="{{t "email"}}" required>
+  <input name="email" type="text" placeholder="{{t "email"}}">
+  <input name="phone" type="text" placeholder="{{t "phone"}}">
+  <input name="username" type="text" placeholder="{{t "username"}}">
   <input name="password" type="password" placeholder="{{t "password"}}" required>
   <input name="roles" placeholder="{{t "roles, comma separated"}}">
   <button>{{t "Add"}}</button>

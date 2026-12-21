@@ -360,3 +360,177 @@ func TestSessionTokensDiffer(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateAccountAndLoginByAnyLogin(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newFixture(t)
+
+	acc, err := f.auth.CreateAccount(ctx, adminx.NewAccount{
+		Email: "Staff@Example.com", Phone: "8 (701) 123-45-67", Username: "SuperAdmin",
+		Password: "hunter2", Roles: []string{adminx.RoleAdmin},
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	if acc.Email != "staff@example.com" || acc.Phone != "+77011234567" || acc.Username != "superadmin" {
+		t.Errorf("stored = %+v", acc)
+	}
+	for _, login := range []string{"staff@example.com", "SUPERADMIN", "+7 701 123 45 67", "87011234567"} {
+		if _, err := f.auth.Login(ctx, login, "hunter2", "", ""); err != nil {
+			t.Errorf("Login(%q): %v", login, err)
+		}
+	}
+	if _, err := f.auth.Login(ctx, "superadmin", "wrong", "", ""); !errors.Is(err, adminx.ErrWrongPassword) {
+		t.Errorf("wrong password: %v", err)
+	}
+	for _, login := range []string{"nobody", "+70000000000", "no@body.kz", "!!", ""} {
+		if _, err := f.auth.Login(ctx, login, "hunter2", "", ""); !errors.Is(err, adminx.ErrWrongPassword) {
+			t.Errorf("Login(%q) = %v, want ErrWrongPassword", login, err)
+		}
+	}
+}
+
+func TestCreateAccountOneLoginIsEnough(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newFixture(t)
+
+	if _, err := f.auth.CreateAccount(ctx, adminx.NewAccount{Username: "only.user", Password: "hunter2"}); err != nil {
+		t.Fatalf("username only: %v", err)
+	}
+	if _, err := f.auth.CreateAccount(ctx, adminx.NewAccount{Phone: "+77015550000", Password: "hunter2"}); err != nil {
+		t.Fatalf("phone only: %v", err)
+	}
+	if _, err := f.auth.CreateAccount(ctx, adminx.NewAccount{Password: "hunter2"}); !errors.Is(err, adminx.ErrNoLogin) {
+		t.Errorf("no logins: %v", err)
+	}
+	if _, err := f.auth.CreateAccount(ctx, adminx.NewAccount{Email: "nope", Password: "hunter2"}); !errors.Is(err, adminx.ErrBadEmail) {
+		t.Errorf("bad email: %v", err)
+	}
+	if _, err := f.auth.CreateAccount(ctx, adminx.NewAccount{Phone: "1", Password: "hunter2"}); !errors.Is(err, adminx.ErrBadPhone) {
+		t.Errorf("bad phone: %v", err)
+	}
+	if _, err := f.auth.CreateAccount(ctx, adminx.NewAccount{Username: "1x", Password: "hunter2"}); !errors.Is(err, adminx.ErrBadUsername) {
+		t.Errorf("bad username: %v", err)
+	}
+}
+
+func TestCreateAccountDuplicates(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newFixture(t)
+
+	first, err := f.auth.CreateAccount(ctx, adminx.NewAccount{
+		Email: "a@example.com", Phone: "+77011111111", Username: "first", Password: "hunter2",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	dups := []adminx.NewAccount{
+		{Email: "A@example.com", Password: "hunter2"},
+		{Phone: "8 701 111 11 11", Password: "hunter2"},
+		{Username: "FIRST", Password: "hunter2"},
+		{Email: "fresh@example.com", Username: "first", Password: "hunter2"},
+	}
+	for _, acc := range dups {
+		if _, err := f.auth.CreateAccount(ctx, acc); !errors.Is(err, adminx.ErrLoginTaken) {
+			t.Errorf("CreateAccount(%+v) = %v, want ErrLoginTaken", acc, err)
+		}
+	}
+
+	// A deleted account frees its logins.
+	if err := f.store.Delete(ctx, first.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := f.auth.CreateAccount(ctx, adminx.NewAccount{
+		Email: "a@example.com", Phone: "+77011111111", Username: "first", Password: "hunter2",
+	}); err != nil {
+		t.Errorf("after delete: %v", err)
+	}
+}
+
+func TestLegacyCreateUserLogsInByEmail(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newFixture(t)
+
+	if _, err := f.auth.CreateUser(ctx, "Old@Example.com", "hunter2", nil); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if _, err := f.auth.Login(ctx, "old@example.com", "hunter2", "", ""); err != nil {
+		t.Errorf("Login: %v", err)
+	}
+}
+
+func TestDeletedAccountCannotLogIn(t *testing.T) {
+	ctx := context.Background()
+	f, user := newFixture(t)
+
+	token, err := f.auth.Login(ctx, user.Email, "hunter2", "", "")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if err := f.store.Delete(ctx, user.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := f.auth.Login(ctx, user.Email, "hunter2", "", ""); !errors.Is(err, adminx.ErrWrongPassword) {
+		t.Errorf("deleted account logged in: %v", err)
+	}
+	if _, _, err := f.auth.Session(ctx, token); err == nil {
+		t.Error("the session of a deleted account is valid")
+	}
+	if _, err := f.store.ByID(ctx, user.ID); !errors.Is(err, adminx.ErrNoUser) {
+		t.Errorf("ByID = %v", err)
+	}
+	if list, _ := f.store.List(ctx); len(list) != 0 {
+		t.Errorf("List = %v", list)
+	}
+}
+
+func TestUpdateLogins(t *testing.T) {
+	ctx := context.Background()
+	f, user := newFixture(t)
+
+	other, err := f.auth.CreateAccount(ctx, adminx.NewAccount{Username: "taken", Password: "hunter2"})
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+
+	if err := f.auth.UpdateLogins(ctx, user.ID, "admin@example.com", "87012223344", "SuperAdmin"); err != nil {
+		t.Fatalf("UpdateLogins: %v", err)
+	}
+	got, err := f.store.ByID(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("ByID: %v", err)
+	}
+	if got.Email != "admin@example.com" || got.Phone != "+77012223344" || got.Username != "superadmin" {
+		t.Errorf("stored = %+v", got)
+	}
+	if _, err := f.auth.Login(ctx, "superadmin", "hunter2", "", ""); err != nil {
+		t.Errorf("Login by the new username: %v", err)
+	}
+
+	if err := f.auth.UpdateLogins(ctx, user.ID, "", "", ""); !errors.Is(err, adminx.ErrNoLogin) {
+		t.Errorf("clearing all: %v", err)
+	}
+	if err := f.auth.UpdateLogins(ctx, user.ID, "", "", "taken"); !errors.Is(err, adminx.ErrLoginTaken) {
+		t.Errorf("taking a login: %v", err)
+	}
+	// Keeping its own logins is not a clash.
+	if err := f.auth.UpdateLogins(ctx, other.ID, "", "", "taken"); err != nil {
+		t.Errorf("same logins: %v", err)
+	}
+	if err := f.auth.UpdateLogins(ctx, 999, "", "", "nobody1"); !errors.Is(err, adminx.ErrNoUser) {
+		t.Errorf("unknown id: %v", err)
+	}
+}
+
+// A repository without ByLogin is searched by email only, as before.
+type emailOnlyRepo struct{ adminx.UserRepo }
+
+func TestLoginWithoutLoginRepoFallsBackToEmail(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newFixture(t)
+
+	auth := adminx.NewAuth(emailOnlyRepo{f.store.Users()}, f.store.Sessions(), time.Hour)
+	if _, err := auth.Login(ctx, " ADMIN@example.com", "hunter2", "", ""); err != nil {
+		t.Errorf("Login: %v", err)
+	}
+}

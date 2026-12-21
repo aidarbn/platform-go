@@ -46,7 +46,7 @@ func newPanelWith(t *testing.T, cfg admin.Config, pages ...admin.Page) *panel {
 	store := adminx.NewMemoryStore()
 	ctx := context.Background()
 	for _, u := range []adminx.User{
-		{Email: "admin@example.com", PasswordHash: testHash(), Roles: []string{adminx.RoleAdmin}},
+		{Email: "admin@example.com", Phone: "+77011234567", Username: "superadmin", PasswordHash: testHash(), Roles: []string{adminx.RoleAdmin}},
 		{Email: "support@example.com", PasswordHash: testHash(), Roles: []string{"support"}},
 	} {
 		if _, err := store.Create(ctx, u); err != nil {
@@ -105,7 +105,7 @@ func (p *panel) post(path string, form url.Values) (*http.Response, string) {
 func (p *panel) login(email, password string) string {
 	p.t.Helper()
 
-	resp, body := p.post("/login", url.Values{"email": {email}, "password": {password}})
+	resp, body := p.post("/login", url.Values{"login": {email}, "password": {password}})
 	if resp.StatusCode != http.StatusOK {
 		p.t.Fatalf("login: %d\n%s", resp.StatusCode, body)
 	}
@@ -156,7 +156,7 @@ func TestLoginAndLogout(t *testing.T) {
 	p := newPanel(t)
 
 	resp, body := p.post("/login", url.Values{"email": {"admin@example.com"}, "password": {"wrong"}})
-	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "Wrong email or password") {
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "Wrong login or password") {
 		t.Fatalf("a wrong password: %d\n%s", resp.StatusCode, body)
 	}
 
@@ -435,7 +435,7 @@ func TestAuditPage(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("code = %d", code)
 	}
-	for _, want := range []string{adminx.ActionSettingSet, "app.maintenance", "false → true", "admin@example.com"} {
+	for _, want := range []string{adminx.ActionSettingSet, "app.maintenance", "false → true", "superadmin"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the log page lacks %q:\n%s", want, body)
 		}
@@ -514,11 +514,100 @@ func TestRussianPanel(t *testing.T) {
 		t.Fatalf("login: %d\n%s", code, body)
 	}
 	resp, body := p.post("/login", url.Values{"email": {"admin@example.com"}, "password": {"wrong"}})
-	if !strings.Contains(body, "Неверная почта или пароль.") {
+	if !strings.Contains(body, "Неверный логин или пароль.") {
 		t.Errorf("error: %d\n%s", resp.StatusCode, body)
 	}
 	p.login("admin@example.com", "hunter2")
 	if _, body := p.get("/users"); !strings.Contains(body, "Учётные записи") || !strings.Contains(body, "Новая учётная запись") {
 		t.Errorf("users:\n%s", body)
+	}
+}
+
+// Any of the three logins signs in through the one field, and the old field still works.
+func TestLoginByAnyLogin(t *testing.T) {
+	for _, login := range []string{"superadmin", "SuperAdmin", "+7 (701) 123-45-67", "87011234567", "admin@example.com"} {
+		p := newPanel(t)
+		resp, body := p.post("/login", url.Values{"login": {login}, "password": {"hunter2"}})
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Overview") {
+			t.Errorf("login %q: %d\n%s", login, resp.StatusCode, body)
+		}
+	}
+
+	p := newPanel(t)
+	resp, body := p.post("/login", url.Values{"email": {"admin@example.com"}, "password": {"hunter2"}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Overview") {
+		t.Errorf("the old email field: %d\n%s", resp.StatusCode, body)
+	}
+	resp, body = p.post("/login", url.Values{"login": {"nobody"}, "password": {"hunter2"}})
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "Wrong login or password") {
+		t.Errorf("an unknown login: %d\n%s", resp.StatusCode, body)
+	}
+}
+
+func TestCreateAccountWithOneLogin(t *testing.T) {
+	p := newPanel(t)
+	csrf := p.login("superadmin", "hunter2")
+
+	resp, body := p.post("/users/create", url.Values{"csrf": {csrf}, "username": {"Cashier1"}, "password": {"letmein1"}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "cashier1 added") {
+		t.Fatalf("create by username: %d\n%s", resp.StatusCode, body)
+	}
+	resp, body = p.post("/users/create", url.Values{"csrf": {csrf}, "phone": {"8 701 222 33 44"}, "password": {"letmein1"}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "&#43;77012223344 added") {
+		t.Fatalf("create by phone: %d\n%s", resp.StatusCode, body)
+	}
+	// No login at all.
+	resp, body = p.post("/users/create", url.Values{"csrf": {csrf}, "password": {"letmein1"}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "needs an email, a phone or a username") {
+		t.Fatalf("create without logins: %d\n%s", resp.StatusCode, body)
+	}
+	// Taken.
+	_, body = p.post("/users/create", url.Values{"csrf": {csrf}, "username": {"cashier1"}, "password": {"letmein1"}})
+	if !strings.Contains(body, "the login is taken") {
+		t.Fatalf("a taken login:\n%s", body)
+	}
+}
+
+func TestUpdateUserLogins(t *testing.T) {
+	p := newPanel(t)
+	csrf := p.login("admin@example.com", "hunter2")
+
+	// Your own account may be edited.
+	me, err := p.store.ByEmail(context.Background(), "admin@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body := p.post("/users/update", url.Values{
+		"csrf": {csrf}, "id": {itoa(me.ID)}, "email": {"admin@example.com"}, "username": {"root"},
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "root updated") {
+		t.Fatalf("update: %d\n%s", resp.StatusCode, body)
+	}
+	if got, err := p.store.ByLogin(context.Background(), "root"); err != nil || got.ID != me.ID || got.Phone != "" {
+		t.Errorf("by login = %+v, %v", got, err)
+	}
+
+	// All three empty, and a login of somebody else.
+	_, body = p.post("/users/update", url.Values{"csrf": {csrf}, "id": {itoa(me.ID)}})
+	if !strings.Contains(body, "needs an email, a phone or a username") {
+		t.Errorf("empty update:\n%s", body)
+	}
+	_, body = p.post("/users/update", url.Values{"csrf": {csrf}, "id": {itoa(me.ID)}, "email": {"support@example.com"}})
+	if !strings.Contains(body, "the login is taken") {
+		t.Errorf("taken update:\n%s", body)
+	}
+
+	// The audit shows the name of the account.
+	if _, body := p.get("/audit"); !strings.Contains(body, "root") {
+		t.Errorf("audit:\n%s", body)
+	}
+}
+
+func TestUpdateUserNeedsAdmin(t *testing.T) {
+	p := newPanel(t)
+	csrf := p.login("support@example.com", "hunter2")
+	resp, _ := p.post("/users/update", url.Values{"csrf": {csrf}, "id": {"1"}, "username": {"hacker"}})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d", resp.StatusCode)
 	}
 }
