@@ -59,6 +59,13 @@ func (h *Customers) show(w http.ResponseWriter, r *http.Request) {
 
 `ADMIN_LANGUAGE` (`en` or `ru`) sets the language of the panel itself.
 
+**Roles** are chosen on `/users` from a list, with checkboxes, when an account is added and when it is edited. Each role shows what it is for and the pages it opens (the pages that list it in `Page.Roles`); `admin` is built in, always first, and opens everything. The project describes its own roles in code, in `wireDomain`, next to `AddPage`; the server accepts only the listed roles, and a `POST` with any other fails and changes nothing. A role that only appears in some `Page.Roles` is known without `AddRole`, just with no description. You cannot take `admin` from your own account.
+
+```go
+admin.AddRole(app, admin.Role{Name: "operator", Description: "Dealers, services, reference data"})
+admin.AddRole(app, admin.Role{Name: "technical", Description: "1C keys and the exchange log"})
+```
+
 **A theme** gives the panel the look of the project. It is code, not an environment parameter: `admin.SetTheme` in `wireDomain`, next to `AddPage`.
 
 ```go

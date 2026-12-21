@@ -2,6 +2,19 @@
 
 Changes by release. What a project or its clients see differently, with how to keep the old behaviour, is in [docs/upgrades.md](docs/upgrades.md#behaviour-changes); manual steps of an upgrade are there too. Releases before v0.11.0 are described only there.
 
+## v0.14.0
+
+Backward compatible: the API of `kit` only grows. Upgrade with `platformgo upgrade v0.14.0`. One behaviour changes, see docs/upgrades.md: the server accepts only known roles.
+
+### Added
+
+- `modules/admin`: `admin.AddRole` / `Registry.AddRole` and `admin.Role` describe a role of the project; `/users` picks roles with checkboxes (with the description and the pages of each role) when an account is added or edited, instead of a comma separated text field.
+- `adminx`: `Auth.UpdateAccount` replaces the logins and the roles of an account in one write.
+
+### Changed
+
+- `modules/admin`: an unknown role in `/users/create` or `/users/update` is an error and the account does not change; you cannot take `admin` from your own account.
+
 ## v0.13.0
 
 Backward compatible: no API of `kit` changes incompatibly. Upgrade with `platformgo upgrade v0.13.0`. The admin schema gets a second step (`phone`, `username`, `deleted_at`, partial unique indexes), which the previous release still reads; old email accounts keep signing in.

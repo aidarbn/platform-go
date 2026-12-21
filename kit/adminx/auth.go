@@ -213,3 +213,18 @@ func (a *Auth) UpdateLogins(ctx context.Context, id int64, email, phone, usernam
 	user.Email, user.Phone, user.Username = email, phone, username
 	return a.users.Update(ctx, user)
 }
+
+// UpdateAccount replaces the logins and the roles of an account in one write, so a
+// failure leaves both as they were. The caller checks that the roles are allowed.
+func (a *Auth) UpdateAccount(ctx context.Context, id int64, email, phone, username string, roles []string) error {
+	email, phone, username, err := normalizeLogins(email, phone, username)
+	if err != nil {
+		return err
+	}
+	user, err := a.users.ByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	user.Email, user.Phone, user.Username, user.Roles = email, phone, username, roles
+	return a.users.Update(ctx, user)
+}

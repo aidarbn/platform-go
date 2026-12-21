@@ -126,6 +126,7 @@ func TestRegistryIsSealedByStart(t *testing.T) {
 	page := admin.Page{Title: "Orders", Path: "/orders", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})}
 	admin.AddPage(app, page)
 	admin.SetTheme(app, admin.Theme{Brand: "Shop"})
+	admin.AddRole(app, admin.Role{Name: "operator", Description: "Dealers"})
 	if got := admin.Pages(app).Pages(); len(got) != 1 || got[0].Path != "/orders" {
 		t.Fatalf("pages = %+v", got)
 	}
@@ -152,6 +153,7 @@ func TestRegistryIsSealedByStart(t *testing.T) {
 
 	mustPanic(t, "AddPage after Start", func() { admin.AddPage(app, admin.Page{Path: "/late"}) })
 	mustPanic(t, "SetTheme after Start", func() { admin.SetTheme(app, admin.Theme{}) })
+	mustPanic(t, "AddRole after Start", func() { admin.AddRole(app, admin.Role{Name: "late"}) })
 	// Stop twice is harmless: the platform may stop a module that failed to start.
 	if err := m.Stop(ctx); err != nil {
 		t.Fatal(err)

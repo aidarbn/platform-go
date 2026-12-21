@@ -57,6 +57,10 @@ type Config struct {
 	// Theme is the look of the panel. Load leaves it empty: the project sets it in code
 	// with SetTheme.
 	Theme Theme
+
+	// Roles describes the roles of the project for the accounts form. Load leaves it
+	// empty: the project registers them in code with AddRole.
+	Roles []Role
 }
 
 // Load reads the module settings from environment variables.
@@ -96,6 +100,7 @@ type Page struct {
 type Registry struct {
 	mu     sync.RWMutex
 	pages  []Page
+	roles  []Role
 	theme  *Theme
 	sealed bool
 }
@@ -129,6 +134,26 @@ func (r *Registry) SetTheme(t Theme) {
 	r.theme = &t
 }
 
+// AddRole describes a role of the project: the accounts form lists it with its text,
+// and the server accepts only listed roles. A bad or repeated name panics, like a bad
+// page path. Roles that only appear in Page.Roles are known without AddRole, just
+// without a description.
+func (r *Registry) AddRole(role Role) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.sealed {
+		panic("admin: add roles in wireDomain, before the modules start")
+	}
+	if err := role.validate(); err != nil {
+		panic(err.Error())
+	}
+	if slices.ContainsFunc(r.roles, func(x Role) bool { return x.Name == role.Name }) {
+		panic(fmt.Sprintf("admin: the role %q is added twice", role.Name))
+	}
+	r.roles = append(r.roles, role)
+}
+
 // Pages returns the registered pages.
 func (r *Registry) Pages() []Page {
 	r.mu.RLock()
@@ -136,15 +161,19 @@ func (r *Registry) Pages() []Page {
 	return slices.Clone(r.pages)
 }
 
-func (r *Registry) seal() ([]Page, *Theme) {
+func (r *Registry) seal() ([]Page, []Role, *Theme) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sealed = true
-	return slices.Clone(r.pages), r.theme
+	return slices.Clone(r.pages), slices.Clone(r.roles), r.theme
 }
 
 // AddPage registers a project page in the admin panel.
 func AddPage(app *platform.App, p Page) { platform.Get[*Registry](app).Add(p) }
+
+// AddRole describes a role of the project for the accounts form: call it in wireDomain,
+// next to AddPage.
+func AddRole(app *platform.App, r Role) { platform.Get[*Registry](app).AddRole(r) }
 
 // SetTheme gives the admin panel the look of the project: call it in wireDomain, next to
 // AddPage.
@@ -257,8 +286,9 @@ func (m *Module) Start(context.Context) error {
 		return fmt.Errorf("admin panel on %s: %w", m.cfg.Addr, err)
 	}
 	m.ln = ln
-	pages, theme := m.registry.seal()
+	pages, roles, theme := m.registry.seal()
 	cfg := m.cfg
+	cfg.Roles = roles
 	if theme != nil {
 		cfg.Theme = *theme
 	}

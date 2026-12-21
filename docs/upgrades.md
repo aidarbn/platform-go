@@ -123,6 +123,10 @@ Before v1 the platform is still finding its shape, so the policy is what it can 
 
 Changes that keep the API but change what a project or its clients see, by the version that brings them: what was, what is, who is affected and how to get the old behaviour back.
 
+### v0.14.0
+
+- **The accounts page accepts only known roles.** Before, `/users` took roles as free text and stored any name. Now roles are checkboxes, and a `POST` with a role that is neither registered with `admin.AddRole` nor listed in some `Page.Roles` is refused and the account stays as it was. Affects a script or a client that posts arbitrary role names to `/users/create` or `/users/update`, and an account that already has an unregistered role: its form shows the role marked as unknown, and the account can be saved only after the role is unchecked. Roles of `Page.Roles` need nothing; register the others with `admin.AddRole` in `wireDomain`. A `POST /users/update` without the `roles_form` field leaves the roles as they are. `admin` cannot be taken from your own account.
+
 ### v0.12.2
 
 - **The REST server closes idle keep-alive connections after 2 minutes.** Before, the server of the `api` module had only a 10s header timeout, and since `http.Server` takes the idle timeout from the read timeout when none is set, an idle keep-alive connection was kept until the client closed it. Now `API_HTTP_IDLE_TIMEOUT` (`Config.HTTPIdleTimeout`) is 2m by default. A client sees it only as a closed idle connection, which HTTP clients and browsers reopen on the next request. Affects a client that keeps a connection idle for more than 2 minutes. To get the old behaviour back: `Config.HTTPIdleTimeout` negative in code, or a long `API_HTTP_IDLE_TIMEOUT` such as `24h`.

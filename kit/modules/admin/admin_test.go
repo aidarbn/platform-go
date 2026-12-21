@@ -300,7 +300,7 @@ func TestRolesGuardPages(t *testing.T) {
 }
 
 func TestUsersPage(t *testing.T) {
-	p := newPanel(t)
+	p := newPanelWith(t, rolesConfig())
 	csrf := p.login("admin@example.com", "hunter2")
 
 	code, body := p.get("/users")
@@ -310,7 +310,7 @@ func TestUsersPage(t *testing.T) {
 
 	resp, body := p.post("/users/create", url.Values{
 		"csrf": {csrf}, "email": {"ops@example.com"}, "password": {"letmein1"},
-		"roles": {"support, billing"},
+		"roles": {"support", "billing"},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "ops@example.com added") {
 		t.Fatalf("create: %d\n%s", resp.StatusCode, body)
@@ -609,5 +609,135 @@ func TestUpdateUserNeedsAdmin(t *testing.T) {
 	resp, _ := p.post("/users/update", url.Values{"csrf": {csrf}, "id": {"1"}, "username": {"hacker"}})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("status = %d", resp.StatusCode)
+	}
+}
+
+func rolesConfig() admin.Config {
+	return admin.Config{Insecure: true, SessionTTL: time.Hour, Roles: []admin.Role{
+		{Name: "support", Description: "Answers customers"},
+		{Name: "billing", Description: "Invoices and payments"},
+	}}
+}
+
+func orders() admin.Page {
+	return admin.Page{Title: "Orders", Path: "/orders", Roles: []string{"support", "reports"},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})}
+}
+
+func TestUsersFormHasRoleCheckboxes(t *testing.T) {
+	p := newPanelWith(t, rolesConfig(), orders())
+	p.login("admin@example.com", "hunter2")
+
+	_, body := p.get("/users")
+	for _, want := range []string{
+		`type="checkbox" name="roles" value="admin"`, `value="support" checked`, `value="billing">`,
+		"Answers customers", "Invoices and payments", "Everything, including accounts and settings",
+		`value="reports"`, "Orders", "all pages", `name="roles_form"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in the page", want)
+		}
+	}
+	if strings.Contains(body, "comma separated") || strings.Contains(body, `<input name="roles"`) {
+		t.Error("the text field of roles is still there")
+	}
+	// admin is the first checkbox of the form.
+	if strings.Index(body, `value="admin"`) > strings.Index(body, `value="billing"`) {
+		t.Error("admin is not first")
+	}
+}
+
+func TestCreateUserRejectsUnknownRole(t *testing.T) {
+	p := newPanelWith(t, rolesConfig(), orders())
+	csrf := p.login("admin@example.com", "hunter2")
+
+	_, body := p.post("/users/create", url.Values{"csrf": {csrf}, "email": {"x@example.com"}, "password": {"letmein1"}, "roles": {"support", "root"}})
+	if !strings.Contains(body, "unknown role") {
+		t.Fatalf("no error:\n%s", body)
+	}
+	if _, err := p.store.ByEmail(context.Background(), "x@example.com"); err == nil {
+		t.Error("the account was created")
+	}
+
+	// A role of a page is known without AddRole.
+	_, body = p.post("/users/create", url.Values{"csrf": {csrf}, "email": {"y@example.com"}, "password": {"letmein1"}, "roles": {"reports"}})
+	if !strings.Contains(body, "y@example.com added") {
+		t.Fatalf("page role refused:\n%s", body)
+	}
+}
+
+func TestUpdateUserChangesRoles(t *testing.T) {
+	p := newPanelWith(t, rolesConfig())
+	csrf := p.login("admin@example.com", "hunter2")
+	ctx := context.Background()
+	sup, _ := p.store.ByEmail(ctx, "support@example.com")
+
+	_, body := p.post("/users/update", url.Values{
+		"csrf": {csrf}, "id": {itoa(sup.ID)}, "email": {"support2@example.com"}, "roles_form": {"1"}, "roles": {"billing"},
+	})
+	if !strings.Contains(body, "support2@example.com updated") {
+		t.Fatalf("update:\n%s", body)
+	}
+	got, err := p.store.ByID(ctx, sup.ID)
+	if err != nil || got.Email != "support2@example.com" || len(got.Roles) != 1 || got.Roles[0] != "billing" {
+		t.Fatalf("account = %+v, %v", got, err)
+	}
+
+	// The form is there and nothing is checked: the roles are taken away.
+	p.post("/users/update", url.Values{"csrf": {csrf}, "id": {itoa(sup.ID)}, "email": {"support2@example.com"}, "roles_form": {"1"}})
+	if got, _ := p.store.ByID(ctx, sup.ID); len(got.Roles) != 0 {
+		t.Errorf("roles = %v", got.Roles)
+	}
+}
+
+func TestUpdateUserUnknownRoleChangesNothing(t *testing.T) {
+	p := newPanelWith(t, rolesConfig())
+	csrf := p.login("admin@example.com", "hunter2")
+	ctx := context.Background()
+	sup, _ := p.store.ByEmail(ctx, "support@example.com")
+
+	_, body := p.post("/users/update", url.Values{
+		"csrf": {csrf}, "id": {itoa(sup.ID)}, "email": {"new@example.com"}, "roles_form": {"1"}, "roles": {"billing", "root"},
+	})
+	if !strings.Contains(body, "unknown role") {
+		t.Fatalf("no error:\n%s", body)
+	}
+	got, _ := p.store.ByID(ctx, sup.ID)
+	if got.Email != "support@example.com" || len(got.Roles) != 1 || got.Roles[0] != "support" {
+		t.Errorf("the account changed: %+v", got)
+	}
+}
+
+func TestCannotTakeAdminFromYourself(t *testing.T) {
+	p := newPanelWith(t, rolesConfig())
+	csrf := p.login("admin@example.com", "hunter2")
+	ctx := context.Background()
+	me, _ := p.store.ByEmail(ctx, "admin@example.com")
+
+	_, body := p.post("/users/update", url.Values{
+		"csrf": {csrf}, "id": {itoa(me.ID)}, "email": {"admin@example.com"}, "roles_form": {"1"}, "roles": {"support"},
+	})
+	if !strings.Contains(body, "cannot take the admin role") {
+		t.Fatalf("no error:\n%s", body)
+	}
+	if got, _ := p.store.ByID(ctx, me.ID); !got.Has(adminx.RoleAdmin) {
+		t.Error("admin was taken")
+	}
+}
+
+func TestUnregisteredRoleOfAnAccountIsMarked(t *testing.T) {
+	cfg := rolesConfig()
+	cfg.Language = "ru"
+	p := newPanelWith(t, cfg)
+	p.login("admin@example.com", "hunter2")
+	if _, err := p.store.Create(context.Background(), adminx.User{Email: "old@example.com", PasswordHash: testHash(), Roles: []string{"legacy"}}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := p.get("/users")
+	if !strings.Contains(body, `value="legacy" checked`) || !strings.Contains(body, "неизвестная роль") {
+		t.Errorf("legacy role is not marked:\n%s", body)
+	}
+	if !strings.Contains(body, "Всё, включая учётные записи и настройки") {
+		t.Error("no russian text of admin")
 	}
 }
