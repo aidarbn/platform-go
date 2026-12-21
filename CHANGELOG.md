@@ -2,9 +2,9 @@
 
 Changes by release. What a project or its clients see differently, with how to keep the old behaviour, is in [docs/upgrades.md](docs/upgrades.md#behaviour-changes); manual steps of an upgrade are there too. Releases before v0.11.0 are described only there.
 
-## Unreleased
+## v0.13.0
 
-Backward compatible: no API of `kit` changes incompatibly. The admin schema gets a second step (`phone`, `username`, `deleted_at`, partial unique indexes), which the previous release still reads; old email accounts keep signing in.
+Backward compatible: no API of `kit` changes incompatibly. Upgrade with `platformgo upgrade v0.13.0`. The admin schema gets a second step (`phone`, `username`, `deleted_at`, partial unique indexes), which the previous release still reads; old email accounts keep signing in.
 
 ### Added
 
