@@ -37,10 +37,10 @@ func (a *Auth) now() time.Time {
 
 // Login checks the credentials and returns the token for the cookie.
 //
-// An unknown address and a wrong password give the same error, so the answer does not
-// tell whether an account exists.
-func (a *Auth) Login(ctx context.Context, email, password, ip, userAgent string) (string, error) {
-	user, err := a.users.ByEmail(ctx, NormalizeEmail(email))
+// The login is an email, a phone or a username. An unknown login and a wrong password
+// give the same error, so the answer does not tell whether an account exists.
+func (a *Auth) Login(ctx context.Context, login, password, ip, userAgent string) (string, error) {
+	user, err := a.findByLogin(ctx, login)
 	switch {
 	case errors.Is(err, ErrNoUser):
 		return "", ErrWrongPassword
@@ -165,4 +165,51 @@ func (a *Auth) Cleanup(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("adminx: clean up sessions: %w", err)
 	}
 	return n, nil
+}
+
+func (a *Auth) findByLogin(ctx context.Context, login string) (User, error) {
+	if repo, ok := a.users.(LoginRepo); ok {
+		_, value, err := ParseLogin(login)
+		if err != nil {
+			return User{}, ErrNoUser
+		}
+		return repo.ByLogin(ctx, value)
+	}
+	return a.users.ByEmail(ctx, NormalizeEmail(login))
+}
+
+// CreateAccount adds an account with any of an email, a phone and a username; at least
+// one is required.
+func (a *Auth) CreateAccount(ctx context.Context, acc NewAccount) (User, error) {
+	email, phone, username, err := normalizeLogins(acc.Email, acc.Phone, acc.Username)
+	if err != nil {
+		return User{}, err
+	}
+	hash, err := HashPassword(acc.Password)
+	if err != nil {
+		return User{}, err
+	}
+	return a.users.Create(ctx, User{
+		Email:        email,
+		Phone:        phone,
+		Username:     username,
+		PasswordHash: hash,
+		Roles:        acc.Roles,
+		CreatedAt:    a.now(),
+	})
+}
+
+// UpdateLogins replaces the email, phone and username of an account; at least one must
+// stay.
+func (a *Auth) UpdateLogins(ctx context.Context, id int64, email, phone, username string) error {
+	email, phone, username, err := normalizeLogins(email, phone, username)
+	if err != nil {
+		return err
+	}
+	user, err := a.users.ByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	user.Email, user.Phone, user.Username = email, phone, username
+	return a.users.Update(ctx, user)
 }

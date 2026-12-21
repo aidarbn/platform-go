@@ -22,11 +22,15 @@ var ErrUserDisabled = errors.New("the account is disabled")
 type User struct {
 	ID           int64
 	Email        string
+	Phone        string
+	Username     string
 	PasswordHash string
 	Roles        []string
 	Disabled     bool
 	CreatedAt    time.Time
 	LastLoginAt  time.Time
+	// DeletedAt is set when the account is deleted: the row stays, the account does not.
+	DeletedAt time.Time
 }
 
 // Has reports whether the user has a role. An admin has every role.

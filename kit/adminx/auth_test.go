@@ -72,3 +72,92 @@ func TestVerifyPasswordReadsStoredParameters(t *testing.T) {
 }
 
 // RFC 6238 test vector: the secret "12345678901234567890" at 59 seconds.
+
+func TestNormalizePhone(t *testing.T) {
+	tests := []struct {
+		in, want string
+		bad      bool
+	}{
+		{in: "", want: ""},
+		{in: "+7 (701) 123-45-67", want: "+77011234567"},
+		{in: "87011234567", want: "+77011234567"},
+		{in: "77011234567", want: "+77011234567"},
+		{in: "7011234567", want: "+7011234567"},
+		{in: "+1 202 555 0143", want: "+12025550143"},
+		{in: "12345", bad: true},
+		{in: "+1234567890123456", bad: true},
+		{in: "70112x4567", bad: true},
+	}
+	for _, tt := range tests {
+		got, err := adminx.NormalizePhone(tt.in)
+		if tt.bad != (err != nil) || got != tt.want {
+			t.Errorf("NormalizePhone(%q) = %q, %v", tt.in, got, err)
+		}
+	}
+}
+
+func TestNormalizeUsername(t *testing.T) {
+	tests := []struct {
+		in, want string
+		bad      bool
+	}{
+		{in: "", want: ""},
+		{in: " SuperAdmin ", want: "superadmin"},
+		{in: "a.b-c_1", want: "a.b-c_1"},
+		{in: "ab", bad: true},
+		{in: "1abc", bad: true},
+		{in: "has space", bad: true},
+		{in: strings.Repeat("a", 33), bad: true},
+	}
+	for _, tt := range tests {
+		got, err := adminx.NormalizeUsername(tt.in)
+		if tt.bad != (err != nil) || got != tt.want {
+			t.Errorf("NormalizeUsername(%q) = %q, %v", tt.in, got, err)
+		}
+	}
+}
+
+func TestParseLogin(t *testing.T) {
+	tests := []struct {
+		in    string
+		kind  adminx.LoginKind
+		value string
+		bad   bool
+	}{
+		{in: " Admin@Example.com ", kind: adminx.LoginEmail, value: "admin@example.com"},
+		{in: "SuperAdmin", kind: adminx.LoginUsername, value: "superadmin"},
+		{in: "8 701 123 45 67", kind: adminx.LoginPhone, value: "+77011234567"},
+		{in: "+77011234567", kind: adminx.LoginPhone, value: "+77011234567"},
+		{in: "", bad: true},
+		{in: "12", bad: true},
+		{in: "a b", bad: true},
+	}
+	for _, tt := range tests {
+		kind, value, err := adminx.ParseLogin(tt.in)
+		if tt.bad {
+			if err == nil {
+				t.Errorf("ParseLogin(%q) accepted", tt.in)
+			}
+			continue
+		}
+		if err != nil || kind != tt.kind || value != tt.value {
+			t.Errorf("ParseLogin(%q) = %v, %q, %v", tt.in, kind, value, err)
+		}
+	}
+}
+
+func TestUserName(t *testing.T) {
+	tests := []struct {
+		u    adminx.User
+		want string
+	}{
+		{adminx.User{Email: "a@b.c", Phone: "+7701", Username: "root"}, "root"},
+		{adminx.User{Email: "a@b.c", Phone: "+7701"}, "a@b.c"},
+		{adminx.User{Phone: "+77011234567"}, "+77011234567"},
+	}
+	for _, tt := range tests {
+		if got := tt.u.Name(); got != tt.want {
+			t.Errorf("Name() = %q, want %q", got, tt.want)
+		}
+	}
+}
