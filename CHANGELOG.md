@@ -2,6 +2,19 @@
 
 Changes by release. What a project or its clients see differently, with how to keep the old behaviour, is in [docs/upgrades.md](docs/upgrades.md#behaviour-changes); manual steps of an upgrade are there too. Releases before v0.11.0 are described only there.
 
+## Unreleased
+
+Backward compatible: no API of `kit` changes incompatibly. The admin schema gets a second step (`phone`, `username`, `deleted_at`, partial unique indexes), which the previous release still reads; old email accounts keep signing in.
+
+### Added
+
+- `adminx`: an account has an email, a phone and a username, any of them but at least one, each unique among live accounts - `User.Phone`, `User.Username`, `User.Name()`, `Auth.CreateAccount` with `NewAccount`, `Auth.UpdateLogins`, `ErrNoLogin`, `ErrLoginTaken`, the optional `LoginRepo` (`ByLogin`), `NormalizePhone`, `NormalizeUsername`, `ParseLogin`. `CreateUser` and `Login` keep their signatures; `Login` takes any of the three.
+- `modules/admin`: the sign-in form has one "Login" field (the old `email` form field still works); `/users` shows and edits email, phone and username (`POST /users/update`); `ADMIN_BOOTSTRAP_USERNAME` and `ADMIN_BOOTSTRAP_PHONE` (`Config.BootstrapUsername`, `Config.BootstrapPhone`) beside `ADMIN_BOOTSTRAP_EMAIL`.
+
+### Changed
+
+- `modules/admin`: deleting an account is soft (`deleted_at`, the account is also disabled); the audit log, the header and the logs name an account by `User.Name()` (username, else email, else phone) instead of the email.
+
 ## v0.12.2
 
 Backward compatible: no API of `kit` changes incompatibly. Two defaults change, listed under Changed: the REST server of `api` closes keep-alive connections idle for 2 minutes, and the ops server bounds whole requests. The new REST timeouts are off by default, except the header timeout the server always had. Upgrade with `platformgo upgrade v0.12.2`; nothing to do in a project.
