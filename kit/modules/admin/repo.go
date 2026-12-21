@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/aidarbn/platform-go/kit/adminx"
@@ -60,6 +61,18 @@ var schemaSteps = []pgdb.SchemaStep{{Version: 1, Statements: []string{
 	details text        NOT NULL DEFAULT '',
 	ip      text        NOT NULL DEFAULT ''
 )`,
+}}, {Version: 2, Statements: []string{
+	// An account has an email, a phone and a username, any of them, at least one. An
+	// empty one is '' and not NULL, so the release before can still read the rows. A
+	// deleted account keeps its row: its logins are free again.
+	`ALTER TABLE ` + usersTable + ` ADD COLUMN phone text NOT NULL DEFAULT ''`,
+	`ALTER TABLE ` + usersTable + ` ADD COLUMN username text NOT NULL DEFAULT ''`,
+	`ALTER TABLE ` + usersTable + ` ADD COLUMN deleted_at timestamptz`,
+	`ALTER TABLE ` + usersTable + ` DROP CONSTRAINT IF EXISTS ` + usersTable + `_email_key`,
+	`CREATE UNIQUE INDEX ` + usersTable + `_email_live_idx ON ` + usersTable + ` (email) WHERE deleted_at IS NULL AND email <> ''`,
+	`CREATE UNIQUE INDEX ` + usersTable + `_phone_live_idx ON ` + usersTable + ` (phone) WHERE deleted_at IS NULL AND phone <> ''`,
+	`CREATE UNIQUE INDEX ` + usersTable + `_username_live_idx ON ` + usersTable + ` (username) WHERE deleted_at IS NULL AND username <> ''`,
+	`ALTER TABLE ` + usersTable + ` ADD CONSTRAINT ` + usersTable + `_login_check CHECK (email <> '' OR phone <> '' OR username <> '')`,
 }}}
 
 // NewUserRepo returns the accounts stored in PostgreSQL.
@@ -76,14 +89,19 @@ type userRepo struct{ pool *pgxpool.Pool }
 // Tables created by releases with one time codes still have totp_secret and
 // totp_counter. The columns are left alone: they have defaults, so inserts here work,
 // and an older release rolled back to keeps reading them.
-const userColumns = "id, email, password_hash, roles, disabled, created_at, last_login_at"
+const userColumns = "id, email, phone, username, password_hash, roles, disabled, created_at, last_login_at, deleted_at"
+
+// live is the filter of every read: a deleted account is not there.
+const live = " AND deleted_at IS NULL"
 
 func scanUser(row pgx.Row) (adminx.User, error) {
 	var (
-		u    adminx.User
-		last *time.Time
+		u       adminx.User
+		last    *time.Time
+		deleted *time.Time
 	)
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Roles, &u.Disabled, &u.CreatedAt, &last)
+	err := row.Scan(&u.ID, &u.Email, &u.Phone, &u.Username, &u.PasswordHash, &u.Roles, &u.Disabled,
+		&u.CreatedAt, &last, &deleted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return adminx.User{}, adminx.ErrNoUser
 	}
@@ -93,17 +111,52 @@ func scanUser(row pgx.Row) (adminx.User, error) {
 	if last != nil {
 		u.LastLoginAt = *last
 	}
+	if deleted != nil {
+		u.DeletedAt = *deleted
+	}
 	return u, nil
 }
 
+// mapErr turns a unique index violation into ErrLoginTaken and a violated CHECK into
+// ErrNoLogin.
+func mapErr(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23505":
+			return adminx.ErrLoginTaken
+		case "23514":
+			return adminx.ErrNoLogin
+		}
+	}
+	return err
+}
+
 func (r *userRepo) ByEmail(ctx context.Context, email string) (adminx.User, error) {
+	email = adminx.NormalizeEmail(email)
+	if email == "" {
+		return adminx.User{}, adminx.ErrNoUser
+	}
 	return scanUser(r.pool.QueryRow(ctx,
-		"SELECT "+userColumns+" FROM "+usersTable+" WHERE email = $1", adminx.NormalizeEmail(email)))
+		"SELECT "+userColumns+" FROM "+usersTable+" WHERE email = $1"+live, email))
+}
+
+// ByLogin finds an account by its email, phone or username, whichever the login is.
+func (r *userRepo) ByLogin(ctx context.Context, login string) (adminx.User, error) {
+	kind, value, err := adminx.ParseLogin(login)
+	if err != nil {
+		return adminx.User{}, adminx.ErrNoUser
+	}
+	column := map[adminx.LoginKind]string{
+		adminx.LoginEmail: "email", adminx.LoginPhone: "phone", adminx.LoginUsername: "username",
+	}[kind]
+	return scanUser(r.pool.QueryRow(ctx,
+		"SELECT "+userColumns+" FROM "+usersTable+" WHERE "+column+" = $1"+live, value))
 }
 
 func (r *userRepo) ByID(ctx context.Context, id int64) (adminx.User, error) {
 	return scanUser(r.pool.QueryRow(ctx,
-		"SELECT "+userColumns+" FROM "+usersTable+" WHERE id = $1", id))
+		"SELECT "+userColumns+" FROM "+usersTable+" WHERE id = $1"+live, id))
 }
 
 func (r *userRepo) Create(ctx context.Context, u adminx.User) (adminx.User, error) {
@@ -117,10 +170,11 @@ func (r *userRepo) Create(ctx context.Context, u adminx.User) (adminx.User, erro
 	}
 
 	row := r.pool.QueryRow(ctx,
-		"INSERT INTO "+usersTable+" (email, password_hash, roles, disabled, created_at) "+
-			"VALUES ($1, $2, $3, $4, $5) RETURNING "+userColumns,
-		adminx.NormalizeEmail(u.Email), u.PasswordHash, roles, u.Disabled, created)
-	return scanUser(row)
+		"INSERT INTO "+usersTable+" (email, phone, username, password_hash, roles, disabled, created_at) "+
+			"VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING "+userColumns,
+		adminx.NormalizeEmail(u.Email), u.Phone, u.Username, u.PasswordHash, roles, u.Disabled, created)
+	got, err := scanUser(row)
+	return got, mapErr(err)
 }
 
 func (r *userRepo) Update(ctx context.Context, u adminx.User) error {
@@ -134,11 +188,11 @@ func (r *userRepo) Update(ctx context.Context, u adminx.User) error {
 	}
 
 	tag, err := r.pool.Exec(ctx,
-		"UPDATE "+usersTable+" SET email = $2, password_hash = $3, roles = $4, disabled = $5, "+
-			"last_login_at = $6 WHERE id = $1",
-		u.ID, adminx.NormalizeEmail(u.Email), u.PasswordHash, roles, u.Disabled, last)
+		"UPDATE "+usersTable+" SET email = $2, phone = $3, username = $4, password_hash = $5, roles = $6, "+
+			"disabled = $7, last_login_at = $8 WHERE id = $1"+live,
+		u.ID, adminx.NormalizeEmail(u.Email), u.Phone, u.Username, u.PasswordHash, roles, u.Disabled, last)
 	if err != nil {
-		return err
+		return mapErr(err)
 	}
 	if tag.RowsAffected() == 0 {
 		return adminx.ErrNoUser
@@ -147,7 +201,8 @@ func (r *userRepo) Update(ctx context.Context, u adminx.User) error {
 }
 
 func (r *userRepo) List(ctx context.Context) ([]adminx.User, error) {
-	rows, err := r.pool.Query(ctx, "SELECT "+userColumns+" FROM "+usersTable+" ORDER BY email")
+	rows, err := r.pool.Query(ctx, "SELECT "+userColumns+" FROM "+usersTable+
+		" WHERE deleted_at IS NULL ORDER BY COALESCE(NULLIF(username, ''), NULLIF(email, ''), phone), id")
 	if err != nil {
 		return nil, err
 	}
@@ -164,15 +219,27 @@ func (r *userRepo) List(ctx context.Context) ([]adminx.User, error) {
 	return out, rows.Err()
 }
 
+// Delete marks the account deleted and disabled (a release rolled back to does not know
+// deleted_at, but it does see disabled) and removes its sessions. The row stays.
 func (r *userRepo) Delete(ctx context.Context, id int64) error {
-	tag, err := r.pool.Exec(ctx, "DELETE FROM "+usersTable+" WHERE id = $1", id)
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx,
+		"UPDATE "+usersTable+" SET deleted_at = now(), disabled = true WHERE id = $1"+live, id)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
 		return adminx.ErrNoUser
 	}
-	return nil
+	if _, err := tx.Exec(ctx, "DELETE FROM "+sessionsTable+" WHERE user_id = $1", id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 type sessionRepo struct{ pool *pgxpool.Pool }

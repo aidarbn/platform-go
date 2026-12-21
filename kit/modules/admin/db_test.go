@@ -329,3 +329,159 @@ func TestLifecycleWithRealDatabase(t *testing.T) {
 		t.Fatal("Run did not return")
 	}
 }
+
+// Step 2 on a table of version 1 with an old account: it keeps working, signs in by
+// email, and the new columns are empty.
+func TestSchemaStep2KeepsOldAccounts(t *testing.T) {
+	ctx := context.Background()
+	pool := isolatedPool(t, "admin_step2")
+	if _, err := pool.Exec(ctx, `CREATE TABLE platform_admin_users (
+	id            bigserial   PRIMARY KEY,
+	email         text        NOT NULL UNIQUE,
+	password_hash text        NOT NULL,
+	roles         text[]      NOT NULL DEFAULT '{}',
+	disabled      boolean     NOT NULL DEFAULT false,
+	created_at    timestamptz NOT NULL DEFAULT now(),
+	last_login_at timestamptz
+)`); err != nil {
+		t.Fatalf("old table: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO platform_admin_users (email, password_hash, roles) VALUES ('admin@oiapp.kz', 'hash', '{admin}')`); err != nil {
+		t.Fatalf("old row: %v", err)
+	}
+	if err := admin.EnsureSchema(ctx, pool); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	users := admin.NewUserRepo(pool)
+	old, err := users.ByEmail(ctx, "Admin@oiapp.kz")
+	if err != nil || old.Phone != "" || old.Username != "" || !old.DeletedAt.IsZero() {
+		t.Fatalf("old account = %+v, %v", old, err)
+	}
+	// The old account gets its username the way /users does it: an update.
+	old.Username = "superadmin"
+	if err := users.Update(ctx, old); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	got, err := users.(adminx.LoginRepo).ByLogin(ctx, "superadmin")
+	if err != nil || got.ID != old.ID || got.Email != "admin@oiapp.kz" {
+		t.Fatalf("ByLogin = %+v, %v", got, err)
+	}
+}
+
+func isolatedPool(t *testing.T, prefix string) *pgxpool.Pool {
+	t.Helper()
+	ctx := context.Background()
+	base := testPool(t)
+	schema := fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
+	if _, err := base.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() { _, _ = base.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE") })
+
+	dsn := os.Getenv("DATABASE_TEST_URL")
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	pool, err := pgdb.Open(ctx, pgdb.Config{URL: dsn + sep + "search_path=" + schema})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// The three logins: lookup by each, uniqueness among live accounts only, the CHECK, and
+// a deleted account gone from every read.
+func TestLoginsWithRealDatabase(t *testing.T) {
+	ctx := context.Background()
+	pool := isolatedPool(t, "admin_logins")
+	if err := admin.EnsureSchema(ctx, pool); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+	repo := admin.NewUserRepo(pool)
+	byLogin := repo.(adminx.LoginRepo)
+
+	a, err := repo.Create(ctx, adminx.User{Email: "a@example.com", Phone: "+77011234567", Username: "alice", PasswordHash: "h"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	for _, login := range []string{"a@example.com", "A@Example.com", "+7 (701) 123-45-67", "87011234567", "alice", "ALICE"} {
+		if got, err := byLogin.ByLogin(ctx, login); err != nil || got.ID != a.ID {
+			t.Errorf("ByLogin(%q) = %+v, %v", login, got, err)
+		}
+	}
+	for _, login := range []string{"", "nobody", "x@example.com", "+79990000000", "!!"} {
+		if _, err := byLogin.ByLogin(ctx, login); !errors.Is(err, adminx.ErrNoUser) {
+			t.Errorf("ByLogin(%q): %v", login, err)
+		}
+	}
+
+	// Two accounts may have no email, phone or username at the same time: '' is not unique.
+	b, err := repo.Create(ctx, adminx.User{Username: "bob", PasswordHash: "h"})
+	if err != nil {
+		t.Fatalf("Create bob: %v", err)
+	}
+	if _, err := repo.Create(ctx, adminx.User{Phone: "+77019999999", PasswordHash: "h"}); err != nil {
+		t.Fatalf("Create phone only: %v", err)
+	}
+
+	// A duplicate of any field among live accounts.
+	for name, u := range map[string]adminx.User{
+		"email":    {Email: "a@example.com", PasswordHash: "h"},
+		"phone":    {Phone: "+77011234567", PasswordHash: "h"},
+		"username": {Username: "alice", PasswordHash: "h"},
+	} {
+		if _, err := repo.Create(ctx, u); !errors.Is(err, adminx.ErrLoginTaken) {
+			t.Errorf("duplicate %s: %v", name, err)
+		}
+	}
+	b.Username = "alice"
+	if err := repo.Update(ctx, b); !errors.Is(err, adminx.ErrLoginTaken) {
+		t.Errorf("Update to a taken username: %v", err)
+	}
+
+	// The CHECK: not a single login.
+	if _, err := repo.Create(ctx, adminx.User{PasswordHash: "h"}); !errors.Is(err, adminx.ErrNoLogin) {
+		t.Errorf("Create without logins: %v", err)
+	}
+	b.Username = ""
+	if err := repo.Update(ctx, b); !errors.Is(err, adminx.ErrNoLogin) {
+		t.Errorf("Update without logins: %v", err)
+	}
+
+	// A deleted account is invisible and frees its logins.
+	if err := repo.Delete(ctx, a.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := repo.ByID(ctx, a.ID); !errors.Is(err, adminx.ErrNoUser) {
+		t.Errorf("ByID deleted: %v", err)
+	}
+	if _, err := repo.ByEmail(ctx, "a@example.com"); !errors.Is(err, adminx.ErrNoUser) {
+		t.Errorf("ByEmail deleted: %v", err)
+	}
+	if _, err := byLogin.ByLogin(ctx, "alice"); !errors.Is(err, adminx.ErrNoUser) {
+		t.Errorf("ByLogin deleted: %v", err)
+	}
+	list, err := repo.List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, u := range list {
+		if u.ID == a.ID {
+			t.Error("List has the deleted account")
+		}
+	}
+	var disabled bool
+	var deleted *time.Time
+	if err := pool.QueryRow(ctx, "SELECT disabled, deleted_at FROM platform_admin_users WHERE id = $1", a.ID).Scan(&disabled, &deleted); err != nil || !disabled || deleted == nil {
+		t.Errorf("the row of the deleted account: disabled=%v deleted=%v err=%v", disabled, deleted, err)
+	}
+	if err := repo.Update(ctx, a); !errors.Is(err, adminx.ErrNoUser) {
+		t.Errorf("Update deleted: %v", err)
+	}
+	if _, err := repo.Create(ctx, adminx.User{Email: "a@example.com", Phone: "+77011234567", Username: "alice", PasswordHash: "h"}); err != nil {
+		t.Errorf("the logins of a deleted account stayed taken: %v", err)
+	}
+}
