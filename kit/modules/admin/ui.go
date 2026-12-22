@@ -110,7 +110,7 @@ td.row { display: table-cell; }
 td.row > form { display: inline-block; margin: 0 .35rem .35rem 0; }
 .secret { padding: .85rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
   word-break: break-all; white-space: pre-wrap; overflow: auto; max-height: 32rem; }
-.acts { display: flex; gap: 6px; justify-content: flex-end; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: flex-end; }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 1rem; margin-bottom: 1.4rem; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.15rem; box-shadow: var(--shadow); }
@@ -354,7 +354,6 @@ details.edit .row { margin-top: .6rem; }
             <input type="hidden" name="id" value="{{.ID}}">
             <button class="btn ghost sm danger">{{t "Delete"}}</button>
           </form>
-        </div>
         <details class="edit">
           <summary><span class="btn ghost sm">{{t "Edit"}}</span></summary>
           <form method="post" action="/users/update" class="row">
@@ -368,6 +367,7 @@ details.edit .row { margin-top: .6rem; }
             <button>{{t "Save"}}</button>
           </form>
         </details>
+        </div>
         {{end}}
       </td>
     </tr>
