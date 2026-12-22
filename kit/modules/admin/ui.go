@@ -252,6 +252,7 @@ label.role { display: flex; flex-wrap: wrap; gap: .1rem .5rem; align-items: base
     <td>{{if .Disabled}}<span class="muted">{{t "disabled"}}</span>{{else}}{{t "active"}}{{end}}</td>
     <td class="muted">{{if .LastLoginAt.IsZero}}{{t "never"}}{{else}}{{.LastLoginAt.Format "2006-01-02 15:04"}}{{end}}</td>
     <td class="row">
+      {{if .ReadOnly}}<span class="muted">{{t "admin account"}}</span>{{else}}
       <form method="post" action="/users/update" class="row">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="id" value="{{.ID}}">
@@ -272,6 +273,7 @@ label.role { display: flex; flex-wrap: wrap; gap: .1rem .5rem; align-items: base
         <input type="hidden" name="id" value="{{.ID}}">
         <button>{{t "Delete"}}</button>
       </form>
+      {{end}}
     </td>
   </tr>
   {{end}}

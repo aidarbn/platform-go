@@ -14,6 +14,10 @@ import (
 type Role struct {
 	Name        string
 	Description string
+	// ManageAccounts opens the accounts page (/users) to the role. Such an account adds
+	// and edits accounts but never gives the admin role and never touches an admin
+	// account: the server refuses both.
+	ManageAccounts bool
 }
 
 func (r Role) validate() error {
@@ -32,9 +36,11 @@ func (r Role) validate() error {
 type RoleInfo struct {
 	Name        string
 	Description string
-	Builtin     bool     // admin
-	Described   bool     // registered with AddRole (or built in)
-	Pages       []string // titles of the pages that list the role
+	Builtin     bool // admin
+	// ManageAccounts: the role opens the accounts page without admin.
+	ManageAccounts bool
+	Described      bool     // registered with AddRole (or built in)
+	Pages          []string // titles of the pages that list the role
 }
 
 // roleCatalog is the list of roles an account may have: admin first, then the roles
@@ -44,9 +50,13 @@ type roleCatalog struct {
 }
 
 func newRoleCatalog(registered []Role, pages []Page, adminDescription string) roleCatalog {
-	c := roleCatalog{roles: []RoleInfo{{Name: adminx.RoleAdmin, Description: adminDescription, Builtin: true, Described: true}}}
+	c := roleCatalog{roles: []RoleInfo{{Name: adminx.RoleAdmin, Description: adminDescription, Builtin: true, Described: true, ManageAccounts: true}}}
 	for _, r := range registered {
-		c.roles = append(c.roles, RoleInfo{Name: r.Name, Description: r.Description, Described: true})
+		info := RoleInfo{Name: r.Name, Description: r.Description, Described: true, ManageAccounts: r.ManageAccounts}
+		if r.ManageAccounts {
+			info.Pages = []string{accountsTitle}
+		}
+		c.roles = append(c.roles, info)
 	}
 	for _, p := range pages {
 		for _, name := range p.Roles {
@@ -64,6 +74,21 @@ func newRoleCatalog(registered []Role, pages []Page, adminDescription string) ro
 		}
 	}
 	return c
+}
+
+// accountsTitle is the menu title of the accounts page, listed among the pages of a
+// role with ManageAccounts.
+const accountsTitle = "Accounts"
+
+// managers are the roles that open the accounts page: admin and the ManageAccounts ones.
+func (c roleCatalog) managers() []string {
+	var out []string
+	for _, r := range c.roles {
+		if r.ManageAccounts {
+			out = append(out, r.Name)
+		}
+	}
+	return out
 }
 
 // Known reports whether the role may be given to an account.
