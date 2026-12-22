@@ -2,6 +2,23 @@
 
 Changes by release. What a project or its clients see differently, with how to keep the old behaviour, is in [docs/upgrades.md](docs/upgrades.md#behaviour-changes); manual steps of an upgrade are there too. Releases before v0.11.0 are described only there.
 
+## v0.16.0
+
+Upgrade with `platformgo upgrade v0.16.0`. Backward compatible: only additions to the API. The panel gets a new look by default and the menu order changes, see docs/upgrades.md.
+
+### Added
+
+- `modules/admin`: a new default look of the panel (dark menu, cards, tables inside panels, status pills, buttons); the dark scheme stays and `Theme` still changes the colours. Old classes (`row`, `muted`, `banner`, `secret`, `cards`/`card`) keep working.
+- `modules/admin`: `Page.Group`, `Page.Icon` and `Page.Count` (`admin.Counter`, `admin.CountFunc`) put a page in a menu group, give it an icon of the built-in set (`admin.Icons`, `admin.Icon`) and a counter badge. An unknown icon panics on start.
+- `modules/admin`: ready page blocks - `Header` with `RenderHeader`, `Stats`, `Panel` with `Tab` and `Search`, `Table`, `Person`, `Status` with tones, `Fields`, `Button`, `Grid`.
+- `modules/admin`: `admin.AddOverview` / `Registry.AddOverview` with `admin.Block` put the project's own blocks on the overview.
+- `modules/admin`: `Theme.Logo` and `Theme.LogoColor` for the logo tile in the menu.
+
+### Changed
+
+- `modules/admin`: the accounts page shows avatars, status pills, the last sign in, tabs by role (`?role=`) and a search (`?q=`); forms and addresses are the same. The sign in page has the new look.
+- `modules/admin`: the menu is ordered Overview, project pages (groups in order of first registration), then the System group.
+
 ## v0.15.0
 
 Upgrade with `platformgo upgrade v0.15.0`. Backward compatible: `admin.Role` gets a field, nothing else of the API changes.

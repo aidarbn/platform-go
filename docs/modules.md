@@ -59,6 +59,17 @@ func (h *Customers) show(w http.ResponseWriter, r *http.Request) {
 
 `ADMIN_LANGUAGE` (`en` or `ru`) sets the language of the panel itself.
 
+**Menu groups, icons and counters.** A page may set `Group` (a menu section title), `Icon` (a name from `admin.Icons()`, drawn by `admin.Icon(name)`; an unknown name panics on start, no icon means a neutral one) and `Count` (an `admin.Counter`, or `admin.CountFunc(func(r *http.Request) int)`); a count of 0 or less shows no badge. The counter is called on every render of the menu, only for pages the account can see, so keep it cheap or cache it in the project. Pages with `Group "System"` join the built-in System group.
+
+```go
+admin.AddPage(app, admin.Page{Title: "Dealers", Path: "/dealers/", Group: "Network", Icon: "store",
+	Count: admin.CountFunc(func(r *http.Request) int { return pending.Count(r.Context()) }), Handler: dealers})
+```
+
+**Page blocks** are types with `HTML() template.HTML`, escaped by `html/template`, usable from templ with `templ.Raw`: `Stats` of `Stat`, `Panel` (title, `Tab`s with counts, a GET `Search`, `Button`s, a body), `Table`, `Person` (avatar, name, phone), `Status` (tones `Good`, `Bad`, `Warn`, `Neutral`), `Fields` (label and value), `Button` (a link; kinds `Primary`, `Ghost`, `Danger`) and `Grid`. `admin.RenderHeader(w, r, admin.Header{Title, Subtitle, Crumbs, Status, Actions}, body)` draws the page header; `admin.Render` keeps working and means a header with only a title.
+
+**The overview** takes project blocks: `admin.AddOverview(app, admin.Block{Roles: []string{"support"}, Render: func(r *http.Request) (template.HTML, error)})`. Blocks go above the panel's own cards in order of registration; `Roles` work as in `Page`; an error shows a banner in place of the block and goes to the log. After start it panics like `AddPage`. `Theme.Logo` (up to 4 characters) and `Theme.LogoColor` set the logo tile.
+
 **Roles** are chosen on `/users` from a list, with checkboxes, when an account is added and when it is edited. Each role shows what it is for and the pages it opens (the pages that list it in `Page.Roles`); `admin` is built in, always first, and opens everything. The project describes its own roles in code, in `wireDomain`, next to `AddPage`; the server accepts only the listed roles, and a `POST` with any other fails and changes nothing. A role that only appears in some `Page.Roles` is known without `AddRole`, just with no description. You cannot take `admin` from your own account.
 
 ```go
