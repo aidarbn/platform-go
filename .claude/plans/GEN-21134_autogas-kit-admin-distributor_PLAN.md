@@ -8,6 +8,7 @@ stage: built
 mode: full
 profile: default
 created: 2026-12-22
+pr: https://github.com/aidarbn/platform-go/pull/41
 ---
 
 # GEN-21134: autogas-kit: роли кабинета admin и distributor
