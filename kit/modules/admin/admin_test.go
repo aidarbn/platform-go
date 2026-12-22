@@ -495,7 +495,7 @@ func TestProjectPageAPI(t *testing.T) {
 	csrf := p.login("support@example.com", "hunter2")
 
 	code, body := p.get("/customers/42")
-	if code != 200 || !strings.Contains(body, "<h1>Customer 42</h1>") || !strings.Contains(body, `class="on">Customers</a>`) ||
+	if code != 200 || !strings.Contains(body, "<h1>Customer 42</h1>") || !strings.Contains(body, `class="on"><svg`) ||
 		!strings.Contains(body, `value="`+csrf+`"`) || !strings.Contains(body, "<button>Reveal</button>") {
 		t.Fatalf("page: %d\n%s", code, body)
 	}

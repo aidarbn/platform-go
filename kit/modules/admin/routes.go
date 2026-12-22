@@ -61,7 +61,7 @@ func NewServer(cfg Config, service string, auth *adminx.Auth, users adminx.UserR
 		s.brand = cmp.Or(cfg.Theme.Brand, service)
 	}
 	css := cfg.Theme.stylesheet()
-	funcs := template.FuncMap{"t": s.t, "lang": func() string { return s.language() }, "themeCSS": func() template.CSS { return css }}
+	funcs := template.FuncMap{"t": s.t, "icon": Icon, "lang": func() string { return s.language() }, "themeCSS": func() template.CSS { return css }}
 	for name, content := range contentTemplates {
 		s.tmpl[name] = template.Must(template.New(name).Funcs(funcs).Parse(
 			pageSrc + auditTableTmpl + roleBoxesTmpl + `{{define "content"}}` + content + `{{end}}`))
@@ -218,6 +218,7 @@ func (s *server) showIndex(w http.ResponseWriter, r *http.Request) {
 	user, _ := UserFrom(r.Context())
 
 	data := map[string]any{"HasSettings": s.settings != nil}
+	data["Blocks"] = s.overviewBlocks(r, user)
 	if s.settings != nil {
 		data["Settings"] = len(s.settings.Values())
 		data["Overrides"] = s.settings.Overrides()
@@ -305,20 +306,132 @@ func (s *server) showUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	full := user.Has(adminx.RoleAdmin)
+	role := strings.TrimSpace(r.URL.Query().Get("role"))
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	now := time.Now()
+
 	rows := make([]userRow, 0, len(users))
 	for _, u := range users {
-		rows = append(rows, userRow{User: u, Choices: s.roleChoices(u.Roles, full), ReadOnly: !full && u.Has(adminx.RoleAdmin)})
+		if role != "" && !slices.Contains(u.Roles, role) {
+			continue
+		}
+		if q != "" && !userMatches(u, q) {
+			continue
+		}
+		rows = append(rows, userRow{
+			User: u, Choices: s.roleChoices(u.Roles, full), ReadOnly: !full && u.Has(adminx.RoleAdmin),
+			Person:   Person{Name: u.Name(), Sub: secondLogin(u)}.HTML(),
+			LastSeen: humanTime(now, u.LastLoginAt, s.language()),
+		})
+	}
+
+	tabs := []Tab{{Title: s.t("All"), Href: usersHref("", q), Count: len(users), Active: role == ""}}
+	for _, ri := range s.roles.roles {
+		n := 0
+		for _, u := range users {
+			if slices.Contains(u.Roles, ri.Name) {
+				n++
+			}
+		}
+		tabs = append(tabs, Tab{Title: ri.Name, Href: usersHref(ri.Name, q), Count: n, Active: role == ri.Name})
+	}
+
+	header := Header{
+		Title:    s.t("Accounts"),
+		Subtitle: s.t("Who can sign in and what they can open"),
+		Actions:  []Button{{Text: s.t("+ Add an account"), Href: "#add"}},
 	}
 	s.render(w, r, user, "users", s.t("Accounts"), map[string]any{
-		"Users": rows, "NewChoices": s.roleChoices(nil, full), "Catalog": s.roles.roles,
+		"Header": header.headerHTML(),
+		"Users":  rows, "NewChoices": s.roleChoices(nil, full), "Catalog": s.roles.roles,
+		"Tabs": tabs, "Q": q, "Role": role, "Total": len(users),
+		"SearchPlaceholder": s.t("Email, phone, username"),
 	})
+}
+
+// usersHref is the address of the account list for a role tab, keeping the search.
+func usersHref(role, q string) string {
+	v := url.Values{}
+	if role != "" {
+		v.Set("role", role)
+	}
+	if q != "" {
+		v.Set("q", q)
+	}
+	if len(v) == 0 {
+		return "/users"
+	}
+	return "/users?" + v.Encode()
+}
+
+// userMatches reports whether the email, phone or username of the account contains q.
+func userMatches(u adminx.User, q string) bool {
+	q = strings.ToLower(q)
+	for _, f := range []string{u.Email, u.Phone, u.Username} {
+		if f != "" && strings.Contains(strings.ToLower(f), q) {
+			return true
+		}
+	}
+	return false
+}
+
+// secondLogin is a login of the account other than the one shown as its name.
+func secondLogin(u adminx.User) string {
+	name := u.Name()
+	for _, f := range []string{u.Email, u.Phone, u.Username} {
+		if f != "" && f != name {
+			return f
+		}
+	}
+	return ""
+}
+
+var ruMonths = [...]string{"янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"}
+
+// humanTime writes a last sign in the way a person says it: "today, 14:02", "yesterday,
+// 18:20", "12 Dec", "12 Dec 2025" for another year; a zero time is "not signed in yet".
+func humanTime(now, t time.Time, lang string) string {
+	ru := lang == "ru"
+	if t.IsZero() {
+		if ru {
+			return "ещё не входил"
+		}
+		return "never signed in"
+	}
+	t = t.In(now.Location())
+	clock := t.Format("15:04")
+	y, m, d := now.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, now.Location())
+	switch {
+	case day.Equal(today):
+		if ru {
+			return "сегодня, " + clock
+		}
+		return "today, " + clock
+	case day.Equal(today.AddDate(0, 0, -1)):
+		if ru {
+			return "вчера, " + clock
+		}
+		return "yesterday, " + clock
+	}
+	month := t.Format("Jan")
+	if ru {
+		month = ruMonths[t.Month()-1]
+	}
+	if t.Year() != now.Year() {
+		return fmt.Sprintf("%d %s %d", t.Day(), month, t.Year())
+	}
+	return fmt.Sprintf("%d %s", t.Day(), month)
 }
 
 // userRow is an account in the list with the role checkboxes of its form.
 type userRow struct {
 	adminx.User
 	Choices  []roleChoice
-	ReadOnly bool // an admin account seen without admin: no forms
+	ReadOnly bool          // an admin account seen without admin: no forms
+	Person   template.HTML // avatar, name and the second login
+	LastSeen string
 }
 
 // roleChoice is a role checkbox: what the role is for, the pages it opens and whether
@@ -550,23 +663,28 @@ func (s *server) record(r *http.Request, user adminx.User, action, target, detai
 }
 
 type pageData struct {
-	Service string
-	Brand   string // the name of a branded menu, empty for the plain service name
-	Caption string
-	Title   string
-	User    adminx.User
-	Nav     []navItem
-	CSRF    string
-	Message string
-	Error   string
-	Data    map[string]any
+	Service  string
+	Logo     string // the text of the logo plate
+	Initials string // the avatar of the account
+	Brand    string // the name of a branded menu, empty for the plain service name
+	Caption  string
+	Title    string
+	User     adminx.User
+	Nav      []navItem
+	CSRF     string
+	Message  string
+	Error    string
+	Data     map[string]any
 }
 
 type navItem struct {
 	Title  string
 	Path   string
 	Active bool
-	Sep    bool // a separator goes before the item
+	Sep    bool          // a separator goes before the item
+	Group  string        // a group heading goes before the item
+	Icon   template.HTML // the icon of the item
+	Count  int           // the badge; zero means none
 }
 
 func (s *server) render(w http.ResponseWriter, r *http.Request, user adminx.User, name, title string, data map[string]any) {
@@ -581,16 +699,18 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, user adminx.User
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	err := tmpl.ExecuteTemplate(w, "layout", pageData{
-		Service: s.service,
-		Brand:   s.brand,
-		Caption: s.cfg.Theme.Caption,
-		Title:   title,
-		User:    user,
-		Nav:     s.nav(r, user),
-		CSRF:    adminx.SessionID(sessionToken(r)),
-		Message: r.URL.Query().Get("ok"),
-		Error:   r.URL.Query().Get("error"),
-		Data:    data,
+		Service:  s.service,
+		Logo:     s.logo(),
+		Initials: initials(user.Name()),
+		Brand:    s.brand,
+		Caption:  s.cfg.Theme.Caption,
+		Title:    title,
+		User:     user,
+		Nav:      s.nav(r, user),
+		CSRF:     adminx.SessionID(sessionToken(r)),
+		Message:  r.URL.Query().Get("ok"),
+		Error:    r.URL.Query().Get("error"),
+		Data:     data,
 	})
 	if err != nil {
 		s.log.Error("failed to render a page", "page", name, "err", err)
@@ -601,6 +721,7 @@ func (s *server) renderLogin(w http.ResponseWriter, r *http.Request, next, messa
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	err := s.login.ExecuteTemplate(w, "login", loginData{
 		Service: s.service,
+		Logo:    s.logo(),
 		Brand:   s.brand,
 		Caption: s.cfg.Theme.Caption,
 		Error:   s.t(message),
@@ -614,6 +735,7 @@ func (s *server) renderLogin(w http.ResponseWriter, r *http.Request, next, messa
 // loginData is what the sign in page needs: there is no session and no menu yet.
 type loginData struct {
 	Service string
+	Logo    string
 	Brand   string
 	Caption string
 	Error   string
@@ -621,29 +743,76 @@ type loginData struct {
 }
 
 // nav is the menu: the pages of the panel plus the project pages this account may open.
+//
+// Order: the overview, project pages without a group, project groups in the order of
+// first use, then the "System" group (project pages that name it, then the panel's own
+// pages). With PagesFirst the project pages go on top and the overview and the system
+// group below a separator.
 func (s *server) nav(r *http.Request, user adminx.User) []navItem {
-	items := []navItem{{Title: s.t("Overview"), Path: "/"}}
+	system := s.t("System")
+	item := func(title, path, icon string) navItem {
+		return navItem{Title: title, Path: path, Icon: Icon(icon)}
+	}
+
+	overview := item(s.t("Overview"), "/", "home")
+
+	var own []navItem
 	if user.Has(adminx.RoleAdmin) {
-		items = append(items,
-			navItem{Title: s.t("Settings"), Path: "/settings"},
-			navItem{Title: s.t("Accounts"), Path: "/users"},
-			navItem{Title: s.t("Audit"), Path: "/audit"},
+		own = append(own,
+			item(s.t("Settings"), "/settings", "gear"),
+			item(s.t("Accounts"), "/users", "users"),
+			item(s.t("Audit"), "/audit", "list"),
 		)
 	} else if user.HasAny(s.roles.managers()) {
-		items = append(items, navItem{Title: s.t("Accounts"), Path: "/users"})
+		own = append(own, item(s.t("Accounts"), "/users", "users"))
 	}
-	var project []navItem
+
+	var plain, sys []navItem
+	var groups []string
+	byGroup := map[string][]navItem{}
 	for _, p := range s.pages {
-		if user.HasAny(p.Roles) {
-			project = append(project, navItem{Title: p.Title, Path: p.Path})
+		if !user.HasAny(p.Roles) {
+			continue
+		}
+		it := item(p.Title, p.Path, p.Icon)
+		if p.Count != nil {
+			if n := p.Count.Count(r); n > 0 {
+				it.Count = n
+			}
+		}
+		switch g := p.Group; {
+		case g == "":
+			plain = append(plain, it)
+		case g == system || g == "System":
+			sys = append(sys, it)
+		default:
+			if _, seen := byGroup[g]; !seen {
+				groups = append(groups, g)
+			}
+			byGroup[g] = append(byGroup[g], it)
 		}
 	}
-	if s.cfg.Theme.PagesFirst && len(project) > 0 {
-		items[0].Sep = true
-		items = append(project, items...)
-	} else {
-		items = append(items, project...)
+
+	project := plain
+	for _, g := range groups {
+		its := byGroup[g]
+		its[0].Group = g
+		project = append(project, its...)
 	}
+	tail := append(sys, own...)
+	if len(tail) > 0 {
+		tail[0].Group = system
+	}
+
+	var items []navItem
+	if s.cfg.Theme.PagesFirst && len(project) > 0 {
+		overview.Sep = true
+		items = append(project, overview)
+	} else {
+		items = append([]navItem{overview}, project...)
+	}
+	items = append(items, tail...)
+
 	for i := range items {
 		items[i].Active = items[i].Path == r.URL.Path || (strings.HasSuffix(items[i].Path, "/") && items[i].Path != "/" && strings.HasPrefix(r.URL.Path, items[i].Path))
 	}
@@ -759,4 +928,27 @@ func Record(r *http.Request, action, target, details string) {
 	}
 	user, _ := UserFrom(r.Context())
 	s.record(r, user, action, target, details)
+}
+
+// logo is the text of the logo plate in the menu and on the sign in card.
+func (s *server) logo() string {
+	return logoText(s.cfg.Theme.Logo, cmp.Or(s.brand, s.service))
+}
+
+// overviewBlocks draws the blocks of the project for this account. A block that fails
+// shows an error banner in its place, so one bad block does not take the page down.
+func (s *server) overviewBlocks(r *http.Request, user adminx.User) []template.HTML {
+	var out []template.HTML
+	for _, b := range s.cfg.Overview {
+		if !user.HasAny(b.Roles) {
+			continue
+		}
+		html, err := b.Render(r)
+		if err != nil {
+			s.log.Error("failed to render an overview block", "err", err)
+			html = template.HTML(`<div class="banner error">` + template.HTMLEscapeString(s.t("The block failed to load")) + `</div>`)
+		}
+		out = append(out, html)
+	}
+	return out
 }

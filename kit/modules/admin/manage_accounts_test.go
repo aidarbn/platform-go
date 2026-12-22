@@ -172,3 +172,30 @@ func TestCatalogListsManageAccounts(t *testing.T) {
 		t.Errorf("no Accounts among the pages of the role:\n%s", body)
 	}
 }
+
+func TestUsersTabsAndSearch(t *testing.T) {
+	p, csrf, _ := distributorPanel(t)
+	p.post("/users/create", url.Values{"csrf": {csrf}, "email": {"sup@example.com"}, "phone": {"+77015551240"}, "password": {"letmein1"}, "roles": {"support"}})
+
+	_, all := p.get("/users")
+	for _, want := range []string{"dist@example.com", "sup@example.com", `class="tabs"`, `<i>2</i>`, `<i>1</i>`, "never signed in"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %q on /users:\n%s", want, all)
+		}
+	}
+
+	_, byRole := p.get("/users?role=support")
+	if !strings.Contains(byRole, "sup@example.com") || strings.Contains(byRole, "<b>dist@example.com</b>") {
+		t.Errorf("?role=support:\n%s", byRole)
+	}
+
+	_, found := p.get("/users?q=5551240")
+	if !strings.Contains(found, "sup@example.com") || strings.Contains(found, "<b>dist@example.com</b>") {
+		t.Errorf("?q= by phone:\n%s", found)
+	}
+
+	_, none := p.get("/users?q=nobody-here")
+	if strings.Contains(none, "<b>sup@example.com</b>") || !strings.Contains(none, "No accounts found.") {
+		t.Errorf("?q= without a match:\n%s", none)
+	}
+}
