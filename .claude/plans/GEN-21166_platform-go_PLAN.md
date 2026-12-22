@@ -4,7 +4,7 @@ title: platform-go: новый вид админки — меню с групп�
 url: https://app.notion.com/p/platform-go-43e15785aa0981fbb11bfaf68868470f
 branch: feature/GEN-21166
 base: main
-stage: building
+stage: shipped
 mode: full
 profile: default
 created: 2026-12-22
@@ -81,3 +81,6 @@ pr: https://github.com/aidarbn/platform-go/pull/42
 - 2026-12-22: план утверждён (6 стадий)
 - 2026-12-22: build — старт
 - 2026-12-22: build — стадия 1 закоммичена (002487f); draft-PR https://github.com/aidarbn/platform-go/pull/42
+- 2026-12-22: build — built
+- 2026-12-22: check — 0 blocking, 1 recommended (fixed: ряд кнопок /users), 0 nit; доки: не требуется; сценарий ✓ (скриншоты /tmp/autogas-redesign/check/)
+- 2026-12-22: ship — go
