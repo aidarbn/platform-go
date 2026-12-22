@@ -2,6 +2,14 @@
 
 Changes by release. What a project or its clients see differently, with how to keep the old behaviour, is in [docs/upgrades.md](docs/upgrades.md#behaviour-changes); manual steps of an upgrade are there too. Releases before v0.11.0 are described only there.
 
+## Unreleased
+
+Backward compatible: `admin.Role` gets a field, nothing else of the API changes.
+
+### Added
+
+- `modules/admin`: `admin.Role.ManageAccounts` (and `RoleInfo.ManageAccounts`) opens `/users` and the Accounts menu item to a role of the project without `admin`. Such an account adds and edits accounts, but the server refuses giving `admin` and changing, disabling or deleting an account that has `admin`; it cannot take the right to manage accounts from itself. `/settings` and `/audit` stay admin only; the admin checkbox and the forms of admin accounts are not shown to it.
+
 ## v0.14.1
 
 Upgrade with `platformgo upgrade v0.14.1`. Documentation only: v0.14.0 is not fully backward compatible, as its entry said.

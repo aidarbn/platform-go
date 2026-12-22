@@ -66,6 +66,12 @@ admin.AddRole(app, admin.Role{Name: "operator", Description: "Dealers, services,
 admin.AddRole(app, admin.Role{Name: "technical", Description: "1C keys and the exchange log"})
 ```
 
+`ManageAccounts: true` lets a role of the project open `/users` (and the Accounts menu item) without being `admin`, for the person who runs the business and adds their own staff. `/settings` and the audit log stay admin only. The server holds such an account to limits, whatever the form sends: it cannot give the `admin` role (to anyone, itself included), cannot change, disable or delete an account that has `admin`, and cannot take the right to manage accounts from itself. The page does not show it the admin checkbox, and the admin accounts are listed without forms. A page without `Roles` is open to any signed in account, so give the pages that must stay admin only `Roles: []string{adminx.RoleAdmin}`.
+
+```go
+admin.AddRole(app, admin.Role{Name: "distributor", Description: "Runs the business and its staff", ManageAccounts: true})
+```
+
 **A theme** gives the panel the look of the project. It is code, not an environment parameter: `admin.SetTheme` in `wireDomain`, next to `AddPage`.
 
 ```go
