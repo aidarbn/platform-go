@@ -315,47 +315,72 @@ var contentTemplates = map[string]string{
 <style>
 fieldset.roles { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .35rem; flex-basis: 100%; }
 label.role { display: flex; flex-wrap: wrap; gap: .1rem .5rem; align-items: baseline; font-size: .9rem; }
+details.edit { text-align: left; }
+details.edit > summary { cursor: pointer; list-style: none; display: inline-flex; }
+details.edit > summary::-webkit-details-marker { display: none; }
+details.edit[open] { flex-basis: 100%; }
+details.edit .row { margin-top: .6rem; }
+.acts form { margin: 0; }
 </style>
-<table>
-  <tr><th>{{t "Email"}}</th><th>{{t "Phone"}}</th><th>{{t "Username"}}</th><th>{{t "Roles"}}</th><th>{{t "State"}}</th><th>{{t "Last sign in"}}</th><th></th></tr>
-  {{range .Data.Users}}
-  <tr>
-    <td>{{.Email}}</td>
-    <td>{{.Phone}}</td>
-    <td>{{.Username}}</td>
-    <td>{{range $i, $r := .Roles}}{{if $i}}, {{end}}<code>{{$r}}</code>{{end}}</td>
-    <td>{{if .Disabled}}<span class="muted">{{t "disabled"}}</span>{{else}}{{t "active"}}{{end}}</td>
-    <td class="muted">{{if .LastLoginAt.IsZero}}{{t "never"}}{{else}}{{.LastLoginAt.Format "2006-01-02 15:04"}}{{end}}</td>
-    <td class="row">
-      {{if .ReadOnly}}<span class="muted">{{t "admin account"}}</span>{{else}}
-      <form method="post" action="/users/update" class="row">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="id" value="{{.ID}}">
-        <input name="email" type="text" value="{{.Email}}" placeholder="{{t "email"}}">
-        <input name="phone" type="text" value="{{.Phone}}" placeholder="{{t "phone"}}">
-        <input name="username" type="text" value="{{.Username}}" placeholder="{{t "username"}}">
-        <input type="hidden" name="roles_form" value="1">
-        {{template "role-boxes" .Choices}}
-        <button>{{t "Save"}}</button>
-      </form>
-      <form method="post" action="/users/toggle">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="id" value="{{.ID}}">
-        <button>{{if .Disabled}}{{t "Enable"}}{{else}}{{t "Disable"}}{{end}}</button>
-      </form>
-      <form method="post" action="/users/delete">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="id" value="{{.ID}}">
-        <button>{{t "Delete"}}</button>
-      </form>
-      {{end}}
-    </td>
-  </tr>
-  {{end}}
-</table>
+<div class="panel">
+  <div class="panel-h">
+    <div class="tabs">{{range .Data.Tabs}}<a href="{{.Href}}"{{if .Active}} class="on"{{end}}>{{.Title}}{{if .Count}}<i>{{.Count}}</i>{{end}}</a>{{end}}</div>
+    <div class="sp"></div>
+    <form class="search" method="get" action="/users">
+      {{icon "search"}}
+      {{if .Data.Role}}<input type="hidden" name="role" value="{{.Data.Role}}">{{end}}
+      <input type="search" name="q" value="{{.Data.Q}}" placeholder="{{.Data.SearchPlaceholder}}">
+    </form>
+  </div>
+  <table>
+    <thead><tr><th>{{t "Account"}}</th><th>{{t "Roles"}}</th><th>{{t "State"}}</th><th>{{t "Last sign in"}}</th><th></th></tr></thead>
+    <tbody>
+    {{range .Data.Users}}
+    <tr>
+      <td>{{.Person}}</td>
+      <td>{{range .Roles}}<span class="tag">{{.}}</span> {{end}}</td>
+      <td>{{if .Disabled}}<span class="pill no">{{t "Disabled"}}</span>{{else}}<span class="pill ok">{{t "Active"}}</span>{{end}}</td>
+      <td class="muted">{{.LastSeen}}</td>
+      <td>
+        {{if .ReadOnly}}<span class="muted">{{t "admin account"}}</span>{{else}}
+        <div class="acts">
+          <form method="post" action="/users/toggle">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button class="btn ghost sm">{{if .Disabled}}{{t "Enable"}}{{else}}{{t "Disable"}}{{end}}</button>
+          </form>
+          <form method="post" action="/users/delete">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button class="btn ghost sm danger">{{t "Delete"}}</button>
+          </form>
+        </div>
+        <details class="edit">
+          <summary><span class="btn ghost sm">{{t "Edit"}}</span></summary>
+          <form method="post" action="/users/update" class="row">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <input name="email" type="text" value="{{.Email}}" placeholder="{{t "email"}}">
+            <input name="phone" type="text" value="{{.Phone}}" placeholder="{{t "phone"}}">
+            <input name="username" type="text" value="{{.Username}}" placeholder="{{t "username"}}">
+            <input type="hidden" name="roles_form" value="1">
+            {{template "role-boxes" .Choices}}
+            <button>{{t "Save"}}</button>
+          </form>
+        </details>
+        {{end}}
+      </td>
+    </tr>
+    {{else}}
+    <tr><td class="muted" colspan="5">{{t "No accounts found."}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
 
 <h2>{{t "Roles"}}</h2>
 <p class="muted">{{t "An account gets access to the pages of the roles it has. Tick the roles when you add or edit an account."}}</p>
+<div class="panel">
 <table>
   <tr><th>{{t "Role"}}</th><th>{{t "What it is for"}}</th><th>{{t "Pages"}}</th></tr>
   {{range .Data.Catalog}}
@@ -366,8 +391,9 @@ label.role { display: flex; flex-wrap: wrap; gap: .1rem .5rem; align-items: base
   </tr>
   {{end}}
 </table>
+</div>
 
-<h2>{{t "Add an account"}}</h2>
+<h2 id="add">{{t "Add an account"}}</h2>
 <form method="post" action="/users/create" class="row">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input name="email" type="text" placeholder="{{t "email"}}">

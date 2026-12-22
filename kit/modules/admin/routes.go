@@ -306,20 +306,132 @@ func (s *server) showUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	full := user.Has(adminx.RoleAdmin)
+	role := strings.TrimSpace(r.URL.Query().Get("role"))
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	now := time.Now()
+
 	rows := make([]userRow, 0, len(users))
 	for _, u := range users {
-		rows = append(rows, userRow{User: u, Choices: s.roleChoices(u.Roles, full), ReadOnly: !full && u.Has(adminx.RoleAdmin)})
+		if role != "" && !slices.Contains(u.Roles, role) {
+			continue
+		}
+		if q != "" && !userMatches(u, q) {
+			continue
+		}
+		rows = append(rows, userRow{
+			User: u, Choices: s.roleChoices(u.Roles, full), ReadOnly: !full && u.Has(adminx.RoleAdmin),
+			Person:   Person{Name: u.Name(), Sub: secondLogin(u)}.HTML(),
+			LastSeen: humanTime(now, u.LastLoginAt, s.language()),
+		})
+	}
+
+	tabs := []Tab{{Title: s.t("All"), Href: usersHref("", q), Count: len(users), Active: role == ""}}
+	for _, ri := range s.roles.roles {
+		n := 0
+		for _, u := range users {
+			if slices.Contains(u.Roles, ri.Name) {
+				n++
+			}
+		}
+		tabs = append(tabs, Tab{Title: ri.Name, Href: usersHref(ri.Name, q), Count: n, Active: role == ri.Name})
+	}
+
+	header := Header{
+		Title:    s.t("Accounts"),
+		Subtitle: s.t("Who can sign in and what they can open"),
+		Actions:  []Button{{Text: s.t("+ Add an account"), Href: "#add"}},
 	}
 	s.render(w, r, user, "users", s.t("Accounts"), map[string]any{
-		"Users": rows, "NewChoices": s.roleChoices(nil, full), "Catalog": s.roles.roles,
+		"Header": header.headerHTML(),
+		"Users":  rows, "NewChoices": s.roleChoices(nil, full), "Catalog": s.roles.roles,
+		"Tabs": tabs, "Q": q, "Role": role, "Total": len(users),
+		"SearchPlaceholder": s.t("Email, phone, username"),
 	})
+}
+
+// usersHref is the address of the account list for a role tab, keeping the search.
+func usersHref(role, q string) string {
+	v := url.Values{}
+	if role != "" {
+		v.Set("role", role)
+	}
+	if q != "" {
+		v.Set("q", q)
+	}
+	if len(v) == 0 {
+		return "/users"
+	}
+	return "/users?" + v.Encode()
+}
+
+// userMatches reports whether the email, phone or username of the account contains q.
+func userMatches(u adminx.User, q string) bool {
+	q = strings.ToLower(q)
+	for _, f := range []string{u.Email, u.Phone, u.Username} {
+		if f != "" && strings.Contains(strings.ToLower(f), q) {
+			return true
+		}
+	}
+	return false
+}
+
+// secondLogin is a login of the account other than the one shown as its name.
+func secondLogin(u adminx.User) string {
+	name := u.Name()
+	for _, f := range []string{u.Email, u.Phone, u.Username} {
+		if f != "" && f != name {
+			return f
+		}
+	}
+	return ""
+}
+
+var ruMonths = [...]string{"янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"}
+
+// humanTime writes a last sign in the way a person says it: "today, 14:02", "yesterday,
+// 18:20", "12 Dec", "12 Dec 2025" for another year; a zero time is "not signed in yet".
+func humanTime(now, t time.Time, lang string) string {
+	ru := lang == "ru"
+	if t.IsZero() {
+		if ru {
+			return "ещё не входил"
+		}
+		return "never signed in"
+	}
+	t = t.In(now.Location())
+	clock := t.Format("15:04")
+	y, m, d := now.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, now.Location())
+	switch {
+	case day.Equal(today):
+		if ru {
+			return "сегодня, " + clock
+		}
+		return "today, " + clock
+	case day.Equal(today.AddDate(0, 0, -1)):
+		if ru {
+			return "вчера, " + clock
+		}
+		return "yesterday, " + clock
+	}
+	month := t.Format("Jan")
+	if ru {
+		month = ruMonths[t.Month()-1]
+	}
+	if t.Year() != now.Year() {
+		return fmt.Sprintf("%d %s %d", t.Day(), month, t.Year())
+	}
+	return fmt.Sprintf("%d %s", t.Day(), month)
 }
 
 // userRow is an account in the list with the role checkboxes of its form.
 type userRow struct {
 	adminx.User
 	Choices  []roleChoice
-	ReadOnly bool // an admin account seen without admin: no forms
+	ReadOnly bool          // an admin account seen without admin: no forms
+	Person   template.HTML // avatar, name and the second login
+	LastSeen string
 }
 
 // roleChoice is a role checkbox: what the role is for, the pages it opens and whether
