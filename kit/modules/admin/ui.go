@@ -117,6 +117,9 @@ td.row > form { display: inline-block; margin: 0 .35rem .35rem 0; }
 .card .label, .card .lbl { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: .5rem; }
 .card .ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
 .card .ic svg { width: 16px; height: 16px; }
+.card .ic.good { background: var(--good-soft); color: var(--good); }
+.card .ic.bad { background: var(--bad-soft); color: var(--bad); }
+.card .ic.warn { background: var(--warn-soft); color: var(--warn); }
 .card .value, .card .val { font-size: 1.75rem; font-weight: 700; margin-top: .45rem; letter-spacing: -.02em; }
 .card .note { color: var(--muted); font-size: 12px; }
 .up { color: var(--good); font-weight: 600; }
@@ -212,7 +215,7 @@ td.row > form { display: inline-block; margin: 0 .35rem .35rem 0; }
   </div>
 </aside>
 <main>
-<div class="top"><div><h1>{{.Title}}</h1></div></div>
+{{with .Data.Header}}{{.}}{{else}}<div class="top"><div><h1>{{.Title}}</h1></div></div>{{end}}
 {{- with .Message}}<p class="banner">{{.}}</p>{{end}}
 {{- with .Error}}<p class="banner error">{{.}}</p>{{end}}
 {{template "content" .}}
