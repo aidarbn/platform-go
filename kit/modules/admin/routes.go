@@ -550,16 +550,18 @@ func (s *server) record(r *http.Request, user adminx.User, action, target, detai
 }
 
 type pageData struct {
-	Service string
-	Brand   string // the name of a branded menu, empty for the plain service name
-	Caption string
-	Title   string
-	User    adminx.User
-	Nav     []navItem
-	CSRF    string
-	Message string
-	Error   string
-	Data    map[string]any
+	Service  string
+	Logo     string // the text of the logo plate
+	Initials string // the avatar of the account
+	Brand    string // the name of a branded menu, empty for the plain service name
+	Caption  string
+	Title    string
+	User     adminx.User
+	Nav      []navItem
+	CSRF     string
+	Message  string
+	Error    string
+	Data     map[string]any
 }
 
 type navItem struct {
@@ -581,16 +583,18 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, user adminx.User
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	err := tmpl.ExecuteTemplate(w, "layout", pageData{
-		Service: s.service,
-		Brand:   s.brand,
-		Caption: s.cfg.Theme.Caption,
-		Title:   title,
-		User:    user,
-		Nav:     s.nav(r, user),
-		CSRF:    adminx.SessionID(sessionToken(r)),
-		Message: r.URL.Query().Get("ok"),
-		Error:   r.URL.Query().Get("error"),
-		Data:    data,
+		Service:  s.service,
+		Logo:     s.logo(),
+		Initials: initials(user.Name()),
+		Brand:    s.brand,
+		Caption:  s.cfg.Theme.Caption,
+		Title:    title,
+		User:     user,
+		Nav:      s.nav(r, user),
+		CSRF:     adminx.SessionID(sessionToken(r)),
+		Message:  r.URL.Query().Get("ok"),
+		Error:    r.URL.Query().Get("error"),
+		Data:     data,
 	})
 	if err != nil {
 		s.log.Error("failed to render a page", "page", name, "err", err)
@@ -601,6 +605,7 @@ func (s *server) renderLogin(w http.ResponseWriter, r *http.Request, next, messa
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	err := s.login.ExecuteTemplate(w, "login", loginData{
 		Service: s.service,
+		Logo:    s.logo(),
 		Brand:   s.brand,
 		Caption: s.cfg.Theme.Caption,
 		Error:   s.t(message),
@@ -614,6 +619,7 @@ func (s *server) renderLogin(w http.ResponseWriter, r *http.Request, next, messa
 // loginData is what the sign in page needs: there is no session and no menu yet.
 type loginData struct {
 	Service string
+	Logo    string
 	Brand   string
 	Caption string
 	Error   string
@@ -759,4 +765,9 @@ func Record(r *http.Request, action, target, details string) {
 	}
 	user, _ := UserFrom(r.Context())
 	s.record(r, user, action, target, details)
+}
+
+// logo is the text of the logo plate in the menu and on the sign in card.
+func (s *server) logo() string {
+	return logoText(s.cfg.Theme.Logo, cmp.Or(s.brand, s.service))
 }

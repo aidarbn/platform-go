@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Theme is the look of the panel in the colours of the project: the name and a caption in
@@ -41,6 +42,8 @@ type Theme struct {
 	Active     string // background of the current item
 	ActiveText string // text of the current item
 	BrandColor string // the name in the menu
+	Logo       string // the text of the logo plate, up to 4 characters; the first letter of the name when empty
+	LogoColor  string // its background; the accent when empty
 
 	Button      string // background of the primary buttons
 	ButtonHover string // and when hovered
@@ -69,6 +72,12 @@ func (t Theme) Validate() error {
 			return fmt.Errorf("admin: theme %s = %q is not a plain CSS value", name, v)
 		}
 	}
+	if utf8.RuneCountInString(t.Logo) > 4 {
+		return fmt.Errorf("admin: theme Logo %q is longer than 4 characters", t.Logo)
+	}
+	if strings.ContainsAny(t.Logo, "<>") {
+		return fmt.Errorf("admin: theme Logo must not contain markup")
+	}
 	if strings.Contains(t.CSS, "<") {
 		return fmt.Errorf("admin: theme CSS must not contain %q", "<")
 	}
@@ -80,7 +89,7 @@ func (t Theme) values() map[string]string {
 		"Background": t.Background, "Surface": t.Surface, "Text": t.Text, "Muted": t.Muted, "Line": t.Line,
 		"Accent": t.Accent, "AccentHover": t.AccentHover,
 		"Menu": t.Menu, "MenuText": t.MenuText, "MenuMuted": t.MenuMuted, "MenuHover": t.MenuHover, "MenuLine": t.MenuLine,
-		"Active": t.Active, "ActiveText": t.ActiveText, "BrandColor": t.BrandColor,
+		"Active": t.Active, "ActiveText": t.ActiveText, "BrandColor": t.BrandColor, "LogoColor": t.LogoColor,
 		"Button": t.Button, "ButtonHover": t.ButtonHover, "ButtonText": t.ButtonText,
 		"Radius": t.Radius, "ControlRadius": t.ControlRadius,
 	}
@@ -89,7 +98,7 @@ func (t Theme) values() map[string]string {
 // coloured reports whether the theme changes any colour.
 func (t Theme) coloured() bool {
 	for name, v := range t.values() {
-		if v != "" && name != "Radius" && name != "ControlRadius" {
+		if v != "" && name != "Radius" && name != "ControlRadius" && name != "LogoColor" {
 			return true
 		}
 	}
@@ -128,36 +137,34 @@ func (t Theme) stylesheet() template.CSS {
 		b.WriteString("}\n")
 	}
 	if t.Menu != "" {
-		// A coloured menu needs no line between it and the page. On a phone the menu is a
-		// bar on top, and the panel's own rule for that stays.
-		b.WriteString("@media (min-width: 761px) { .shell { background: linear-gradient(to right, var(--side) 15rem, var(--bg) 15rem); } }\n")
 		rule(".side", "border-bottom-color", t.MenuLine)
 	}
 	rule(".side", "color", t.MenuText)
 	rule(".side nav a", "color", t.MenuText, "border-radius", t.ControlRadius)
 	rule(".side nav a:hover", "background", t.MenuHover)
 	rule(".side nav a.on", "background", t.Active, "color", t.ActiveText)
+	rule(".side nav .grp", "color", t.MenuMuted)
 	if t.PagesFirst {
-		b.WriteString(".side nav .sep { flex: none; height: 1px; margin: .6rem .3rem; background: var(--line); }\n")
+		b.WriteString(".side nav .sep { flex: none; height: 1px; margin: .6rem .3rem; background: var(--side-2); }\n")
 		rule(".side nav .sep", "background", t.MenuLine)
 		b.WriteString("@media (max-width: 760px) { .side nav .sep { width: 1px; height: auto; margin: .3rem .2rem; } }\n")
 	}
 	rule(".me", "border-top-color", t.MenuLine)
-	rule(".me .email, .side .brand .caption", "color", t.MenuMuted)
+	rule(".me .email", "color", t.MenuText)
+	rule(".me .role, .side .brand .caption", "color", t.MenuMuted)
 	if t.Menu != "" {
 		rule(".me button", "background", "transparent", "color", t.MenuText, "border-color", t.MenuLine)
 		rule(".me button:hover", "background", t.MenuHover, "border-color", t.MenuMuted)
 	}
+	rule(".brand .logo", "background", t.LogoColor)
 	if t.branded() {
-		b.WriteString(".brand { align-items: baseline; flex-wrap: wrap; gap: .1rem .5rem; }\n.brand::before { content: none; }\n" +
-			".brand-name { font-size: 1.35rem; font-weight: 800; letter-spacing: -.01em; }\n" +
-			".brand .caption { font-size: .8rem; font-weight: 400; color: var(--muted); }\n")
+		b.WriteString(".brand-name { font-size: 1.1rem; font-weight: 800; letter-spacing: -.01em; }\n")
 		rule(".brand-name", "color", t.BrandColor)
 	}
-	rule("button", "background", t.Button, "border-color", t.Button, "color", t.ButtonText)
-	rule("button:hover", "background", t.ButtonHover, "border-color", t.ButtonHover)
-	rule("input, select, textarea, button", "border-radius", t.ControlRadius)
-	rule("table, .card, .secret, .login", "border-radius", t.Radius)
+	rule("button, .btn", "background", t.Button, "border-color", t.Button, "color", t.ButtonText)
+	rule("button:hover, .btn:hover", "background", t.ButtonHover, "border-color", t.ButtonHover)
+	rule("input, select, textarea, button, .btn", "border-radius", t.ControlRadius)
+	rule("table, .card, .panel, .secret, .login", "border-radius", t.Radius)
 	rule("tr:first-child > th:first-child", "border-top-left-radius", t.Radius)
 	rule("tr:first-child > th:last-child", "border-top-right-radius", t.Radius)
 	if t.CSS != "" {

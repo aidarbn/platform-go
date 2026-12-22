@@ -62,7 +62,7 @@ func golden(t *testing.T, name, got string) {
 	}
 }
 
-// A project without a theme gets the panel byte for byte as before the themes.
+// A project without a theme gets the default look of the panel: the golden pages hold it.
 func TestNoThemeLooksAsBefore(t *testing.T) {
 	login, page := panelPages(t, admin.Config{Insecure: true})
 	golden(t, "login.html", login)
@@ -87,11 +87,11 @@ func TestThemedPanel(t *testing.T) {
 	for _, want := range []string{
 		`<span class="brand-name">dămdala</span> <span class="caption">админка</span>`,
 		// A brand palette is drawn for one background: the dark scheme stays out.
-		"color-scheme: light;\n  --bg: #f5f6f8;",
+		"color-scheme: light;\n  --bg: #f4f6fa;",
 		"--bg: #F4F4F4;", "--side: #343A4D;",
 		".side nav a.on { background: rgba(247, 147, 30, .18); color: #FFB566; }",
-		"button { background: #E84E1B; border-color: #E84E1B; color: #FFFFFF; }",
-		"table, .card, .secret, .login { border-radius: 14px; }",
+		"button, .btn { background: #E84E1B; border-color: #E84E1B; color: #FFFFFF; }",
+		"table, .card, .panel, .secret, .login { border-radius: 14px; }",
 		".chip { border-radius: 10px; }\n</style>",
 	} {
 		if !strings.Contains(page, want) {
@@ -150,5 +150,39 @@ func TestThemeRejectsValuesThatBreakOut(t *testing.T) {
 	}
 	if err := damdala.Validate(); err != nil {
 		t.Errorf("a plain theme failed: %v", err)
+	}
+}
+
+func TestLogoPlate(t *testing.T) {
+	// Without a theme the plate shows the first letter of the service name.
+	_, page := panelPages(t, admin.Config{Insecure: true})
+	if !strings.Contains(page, `<span class="logo">S</span>`) {
+		t.Errorf("no plate with the first letter:\n%s", page)
+	}
+
+	th := damdala
+	th.Logo, th.LogoColor = "dm", "#E84E1B"
+	login, page := panelPages(t, admin.Config{Insecure: true, Theme: th})
+	for name, got := range map[string]string{"page": page, "login": login} {
+		if !strings.Contains(got, `<span class="logo">dm</span>`) {
+			t.Errorf("%s: no plate with the logo text", name)
+		}
+	}
+	if !strings.Contains(page, ".brand .logo { background: #E84E1B; }") {
+		t.Error("the plate has no colour")
+	}
+	// A plate colour is not a scheme colour: it does not pin the light scheme.
+	_, page = panelPages(t, admin.Config{Insecure: true, Theme: admin.Theme{LogoColor: "#E84E1B"}})
+	if strings.Contains(page, "color-scheme: light;") {
+		t.Error("a logo colour pinned the light scheme")
+	}
+	// The account block shows an avatar with initials.
+	if !strings.Contains(page, `<span class="av">`) {
+		t.Error("no avatar of the account")
+	}
+	for _, bad := range []admin.Theme{{Logo: "toolong"}, {LogoColor: "red;"}} {
+		if bad.Validate() == nil {
+			t.Errorf("%+v passed", bad)
+		}
 	}
 }
