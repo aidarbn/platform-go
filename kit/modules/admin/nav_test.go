@@ -1,10 +1,13 @@
 package admin_test
 
 import (
+	"errors"
+	"html/template"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aidarbn/platform-go/kit/modules/admin"
 )
@@ -105,4 +108,46 @@ func TestNavCounter(t *testing.T) {
 	if got := calls.Load(); got == 0 || got >= 100 {
 		t.Errorf("the counter of a page the account cannot open must not be called: %d", got)
 	}
+}
+
+func TestOverviewBlocks(t *testing.T) {
+	ok := func(html string) func(*http.Request) (template.HTML, error) {
+		return func(*http.Request) (template.HTML, error) { return template.HTML(html), nil }
+	}
+	p := newPanelWith(t, admin.Config{Insecure: true, SessionTTL: time.Hour, Overview: []admin.Block{
+		{Render: ok(`<p>first-block</p>`)},
+		{Roles: []string{"support"}, Render: ok(`<p>support-block</p>`)},
+		{Render: func(*http.Request) (template.HTML, error) { return "", errors.New("boom <secret>") }},
+		{Render: ok(`<p>last-block</p>`)},
+	}})
+	p.login("admin@example.com", "hunter2")
+	_, body := p.get("/")
+	order(t, body, "first-block", `<div class="banner error">`, "last-block", `class="cards"`)
+	if !strings.Contains(body, "support-block") {
+		t.Error("the admin sees every block, as with pages")
+	}
+	if strings.Contains(body, "boom") || strings.Contains(body, "<secret>") {
+		t.Errorf("the error text must not reach the page:\n%s", body)
+	}
+
+	q := newPanelWith(t, admin.Config{Insecure: true, SessionTTL: time.Hour, Overview: []admin.Block{
+		{Roles: []string{"support"}, Render: ok(`<p>support-block</p>`)},
+		{Roles: []string{"dealer"}, Render: ok(`<p>dealer-block</p>`)},
+	}})
+	q.login("support@example.com", "hunter2")
+	if _, body := q.get("/"); !strings.Contains(body, "support-block") {
+		t.Errorf("the block must show to its role:\n%s", body)
+	} else if strings.Contains(body, "dealer-block") {
+		t.Error("a block for another role is shown")
+	}
+}
+
+func TestAddOverviewRules(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("a block without Render must panic")
+		}
+	}()
+	var r admin.Registry
+	r.AddOverview(admin.Block{})
 }

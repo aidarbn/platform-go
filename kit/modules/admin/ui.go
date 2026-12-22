@@ -254,15 +254,16 @@ td.row > form { display: inline-block; margin: 0 .35rem .35rem 0; }
 var contentTemplates = map[string]string{
 	"index": `
 <p class="muted">{{t "Signed in as"}} {{.User.Name}}{{if .User.Roles}}, {{t "roles"}}: {{range $i, $r := .User.Roles}}{{if $i}}, {{end}}<code>{{$r}}</code>{{end}}{{end}}.</p>
+{{range .Data.Blocks}}{{.}}{{end}}
 <div class="cards">
   <div class="card">
-    <div class="label">{{t "Business settings"}}</div>
-    {{if .Data.HasSettings}}<div class="value">{{.Data.Settings}}</div><div class="note">{{t "changed"}}: {{.Data.Overrides}}</div>
+    <div class="lbl"><span class="ic">{{icon "gear"}}</span>{{t "Business settings"}}</div>
+    {{if .Data.HasSettings}}<div class="val">{{.Data.Settings}}</div><div class="note">{{t "changed"}}: {{.Data.Overrides}}</div>
     {{else}}<div class="note">{{t "the settings module is off"}}</div>{{end}}
   </div>
   <div class="card">
-    <div class="label">{{t "Accounts"}}</div>
-    <div class="value">{{.Data.Users}}</div>
+    <div class="lbl"><span class="ic">{{icon "users"}}</span>{{t "Accounts"}}</div>
+    <div class="val">{{.Data.Users}}</div>
   </div>
 </div>
 <h2>{{t "Recent actions"}}</h2>

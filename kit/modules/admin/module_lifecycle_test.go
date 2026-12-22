@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"net"
 	"net/http"
@@ -154,6 +155,9 @@ func TestRegistryIsSealedByStart(t *testing.T) {
 	mustPanic(t, "AddPage after Start", func() { admin.AddPage(app, admin.Page{Path: "/late"}) })
 	mustPanic(t, "SetTheme after Start", func() { admin.SetTheme(app, admin.Theme{}) })
 	mustPanic(t, "AddRole after Start", func() { admin.AddRole(app, admin.Role{Name: "late"}) })
+	mustPanic(t, "AddOverview after Start", func() {
+		admin.AddOverview(app, admin.Block{Render: func(*http.Request) (template.HTML, error) { return "", nil }})
+	})
 	// Stop twice is harmless: the platform may stop a module that failed to start.
 	if err := m.Stop(ctx); err != nil {
 		t.Fatal(err)

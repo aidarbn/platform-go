@@ -61,7 +61,7 @@ func NewServer(cfg Config, service string, auth *adminx.Auth, users adminx.UserR
 		s.brand = cmp.Or(cfg.Theme.Brand, service)
 	}
 	css := cfg.Theme.stylesheet()
-	funcs := template.FuncMap{"t": s.t, "lang": func() string { return s.language() }, "themeCSS": func() template.CSS { return css }}
+	funcs := template.FuncMap{"t": s.t, "icon": Icon, "lang": func() string { return s.language() }, "themeCSS": func() template.CSS { return css }}
 	for name, content := range contentTemplates {
 		s.tmpl[name] = template.Must(template.New(name).Funcs(funcs).Parse(
 			pageSrc + auditTableTmpl + roleBoxesTmpl + `{{define "content"}}` + content + `{{end}}`))
@@ -218,6 +218,7 @@ func (s *server) showIndex(w http.ResponseWriter, r *http.Request) {
 	user, _ := UserFrom(r.Context())
 
 	data := map[string]any{"HasSettings": s.settings != nil}
+	data["Blocks"] = s.overviewBlocks(r, user)
 	if s.settings != nil {
 		data["Settings"] = len(s.settings.Values())
 		data["Overrides"] = s.settings.Overrides()
@@ -820,4 +821,22 @@ func Record(r *http.Request, action, target, details string) {
 // logo is the text of the logo plate in the menu and on the sign in card.
 func (s *server) logo() string {
 	return logoText(s.cfg.Theme.Logo, cmp.Or(s.brand, s.service))
+}
+
+// overviewBlocks draws the blocks of the project for this account. A block that fails
+// shows an error banner in its place, so one bad block does not take the page down.
+func (s *server) overviewBlocks(r *http.Request, user adminx.User) []template.HTML {
+	var out []template.HTML
+	for _, b := range s.cfg.Overview {
+		if !user.HasAny(b.Roles) {
+			continue
+		}
+		html, err := b.Render(r)
+		if err != nil {
+			s.log.Error("failed to render an overview block", "err", err)
+			html = template.HTML(`<div class="banner error">` + template.HTMLEscapeString(s.t("The block failed to load")) + `</div>`)
+		}
+		out = append(out, html)
+	}
+	return out
 }

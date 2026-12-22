@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"net"
 	"net/http"
@@ -61,6 +62,10 @@ type Config struct {
 	// Roles describes the roles of the project for the accounts form. Load leaves it
 	// empty: the project registers them in code with AddRole.
 	Roles []Role
+
+	// Overview holds the blocks the project puts on the overview page. Load leaves it
+	// empty: the project adds them in code with AddOverview.
+	Overview []Block
 }
 
 // Load reads the module settings from environment variables.
@@ -121,11 +126,12 @@ func (f CountFunc) Count(r *http.Request) int { return f(r) }
 // Registry holds the project pages. It lives in the container, and AddPage fills it
 // from wireDomain, before the modules start.
 type Registry struct {
-	mu     sync.RWMutex
-	pages  []Page
-	roles  []Role
-	theme  *Theme
-	sealed bool
+	mu       sync.RWMutex
+	pages    []Page
+	roles    []Role
+	overview []Block
+	theme    *Theme
+	sealed   bool
 }
 
 // Add registers a page.
@@ -187,11 +193,11 @@ func (r *Registry) Pages() []Page {
 	return slices.Clone(r.pages)
 }
 
-func (r *Registry) seal() ([]Page, []Role, *Theme) {
+func (r *Registry) seal() ([]Page, []Role, []Block, *Theme) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sealed = true
-	return slices.Clone(r.pages), slices.Clone(r.roles), r.theme
+	return slices.Clone(r.pages), slices.Clone(r.roles), slices.Clone(r.overview), r.theme
 }
 
 // AddPage registers a project page in the admin panel.
@@ -312,9 +318,10 @@ func (m *Module) Start(context.Context) error {
 		return fmt.Errorf("admin panel on %s: %w", m.cfg.Addr, err)
 	}
 	m.ln = ln
-	pages, roles, theme := m.registry.seal()
+	pages, roles, overview, theme := m.registry.seal()
 	cfg := m.cfg
 	cfg.Roles = roles
+	cfg.Overview = overview
 	if theme != nil {
 		cfg.Theme = *theme
 	}
@@ -396,3 +403,31 @@ func Auth(app *platform.App) *adminx.Auth { return platform.Get[*adminx.Auth](ap
 
 // Pages returns the page registry from the container.
 func Pages(app *platform.App) *Registry { return platform.Get[*Registry](app) }
+
+// Block is a piece the project puts on the overview page, above the panel's own cards.
+// Blocks keep the order they were added in.
+type Block struct {
+	// Roles say who sees the block, like Page.Roles; empty means any signed in user.
+	Roles []string
+	// Render draws the block. An error shows an error banner in its place and goes to
+	// the log: the page itself still opens.
+	Render func(r *http.Request) (template.HTML, error)
+}
+
+// AddOverview puts a block on the overview page. It panics when the block has no Render
+// or when the panel has started: call it in wireDomain, like AddPage.
+func (r *Registry) AddOverview(b Block) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.sealed {
+		panic("admin: add overview blocks in wireDomain, before the modules start")
+	}
+	if b.Render == nil {
+		panic("admin: an overview block needs Render")
+	}
+	r.overview = append(r.overview, b)
+}
+
+// AddOverview puts a block of the project on the overview page of the admin panel.
+func AddOverview(app *platform.App, b Block) { platform.Get[*Registry](app).AddOverview(b) }

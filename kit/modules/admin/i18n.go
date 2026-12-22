@@ -23,7 +23,7 @@ var translations = map[string]map[string]string{
 		"Add":           "Добавить", "Older": "Раньше",
 		"The page needs a role this account does not have.": "Для страницы нужна роль, которой у этой учётной записи нет.",
 		"No records.": "Записей нет.", "When": "Когда", "Who": "Кто", "What": "Что", "Target": "Над чем", "Details": "Подробности",
-		"Address": "Адрес", "Not enough rights": "Недостаточно прав", "Overview": "Обзор", "System": "Система", "Settings": "Настройки", "Audit": "Журнал",
+		"Address": "Адрес", "Not enough rights": "Недостаточно прав", "Overview": "Обзор", "System": "Система", "The block failed to load": "Блок не загрузился", "Settings": "Настройки", "Audit": "Журнал",
 		"Audit log": "Журнал действий", "%s saved": "%s сохранено",
 		"%s back to the default": "%s: значение по умолчанию", "%s added": "%s добавлена", "%s enabled": "%s включена",
 		"%s disabled": "%s отключена", "%s deleted": "%s удалена", "you cannot disable your own account": "нельзя отключить свою учётную запись",
