@@ -109,7 +109,7 @@ func TestThemedPanel(t *testing.T) {
 
 func TestPagesFirst(t *testing.T) {
 	_, page := panelPages(t, admin.Config{Insecure: true, Theme: admin.Theme{PagesFirst: true}})
-	orders := strings.Index(page, `<a href="/orders" class="on">Orders</a>`)
+	orders := strings.Index(page, `<a href="/orders" class="on">`)
 	sep := strings.Index(page, `<span class="sep" role="separator"></span><a href="/">`)
 	audit := strings.Index(page, `<a href="/audit">`)
 	if orders < 0 || sep < orders || audit < sep {

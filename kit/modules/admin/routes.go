@@ -568,7 +568,10 @@ type navItem struct {
 	Title  string
 	Path   string
 	Active bool
-	Sep    bool // a separator goes before the item
+	Sep    bool          // a separator goes before the item
+	Group  string        // a group heading goes before the item
+	Icon   template.HTML // the icon of the item
+	Count  int           // the badge; zero means none
 }
 
 func (s *server) render(w http.ResponseWriter, r *http.Request, user adminx.User, name, title string, data map[string]any) {
@@ -627,29 +630,76 @@ type loginData struct {
 }
 
 // nav is the menu: the pages of the panel plus the project pages this account may open.
+//
+// Order: the overview, project pages without a group, project groups in the order of
+// first use, then the "System" group (project pages that name it, then the panel's own
+// pages). With PagesFirst the project pages go on top and the overview and the system
+// group below a separator.
 func (s *server) nav(r *http.Request, user adminx.User) []navItem {
-	items := []navItem{{Title: s.t("Overview"), Path: "/"}}
+	system := s.t("System")
+	item := func(title, path, icon string) navItem {
+		return navItem{Title: title, Path: path, Icon: Icon(icon)}
+	}
+
+	overview := item(s.t("Overview"), "/", "home")
+
+	var own []navItem
 	if user.Has(adminx.RoleAdmin) {
-		items = append(items,
-			navItem{Title: s.t("Settings"), Path: "/settings"},
-			navItem{Title: s.t("Accounts"), Path: "/users"},
-			navItem{Title: s.t("Audit"), Path: "/audit"},
+		own = append(own,
+			item(s.t("Settings"), "/settings", "gear"),
+			item(s.t("Accounts"), "/users", "users"),
+			item(s.t("Audit"), "/audit", "list"),
 		)
 	} else if user.HasAny(s.roles.managers()) {
-		items = append(items, navItem{Title: s.t("Accounts"), Path: "/users"})
+		own = append(own, item(s.t("Accounts"), "/users", "users"))
 	}
-	var project []navItem
+
+	var plain, sys []navItem
+	var groups []string
+	byGroup := map[string][]navItem{}
 	for _, p := range s.pages {
-		if user.HasAny(p.Roles) {
-			project = append(project, navItem{Title: p.Title, Path: p.Path})
+		if !user.HasAny(p.Roles) {
+			continue
+		}
+		it := item(p.Title, p.Path, p.Icon)
+		if p.Count != nil {
+			if n := p.Count.Count(r); n > 0 {
+				it.Count = n
+			}
+		}
+		switch g := p.Group; {
+		case g == "":
+			plain = append(plain, it)
+		case g == system || g == "System":
+			sys = append(sys, it)
+		default:
+			if _, seen := byGroup[g]; !seen {
+				groups = append(groups, g)
+			}
+			byGroup[g] = append(byGroup[g], it)
 		}
 	}
-	if s.cfg.Theme.PagesFirst && len(project) > 0 {
-		items[0].Sep = true
-		items = append(project, items...)
-	} else {
-		items = append(items, project...)
+
+	project := plain
+	for _, g := range groups {
+		its := byGroup[g]
+		its[0].Group = g
+		project = append(project, its...)
 	}
+	tail := append(sys, own...)
+	if len(tail) > 0 {
+		tail[0].Group = system
+	}
+
+	var items []navItem
+	if s.cfg.Theme.PagesFirst && len(project) > 0 {
+		overview.Sep = true
+		items = append(project, overview)
+	} else {
+		items = append([]navItem{overview}, project...)
+	}
+	items = append(items, tail...)
+
 	for i := range items {
 		items[i].Active = items[i].Path == r.URL.Path || (strings.HasSuffix(items[i].Path, "/") && items[i].Path != "/" && strings.HasPrefix(r.URL.Path, items[i].Path))
 	}

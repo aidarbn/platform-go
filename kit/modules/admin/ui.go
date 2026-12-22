@@ -200,7 +200,7 @@ td.row > form { display: inline-block; margin: 0 .35rem .35rem 0; }
 <aside class="side">
   <div class="brand"><span class="logo">{{.Logo}}</span><div>{{if .Brand}}<span class="brand-name">{{.Brand}}</span>{{with .Caption}} <span class="caption">{{.}}</span>{{end}}{{else}}{{.Service}}{{end}}</div></div>
   <nav>
-    {{- range .Nav}}{{if .Sep}}<span class="sep" role="separator"></span>{{end}}<a href="{{.Path}}"{{if .Active}} class="on"{{end}}>{{.Title}}</a>{{end}}
+    {{- range .Nav}}{{if .Sep}}<span class="sep" role="separator"></span>{{end}}{{with .Group}}<div class="grp">{{.}}</div>{{end}}<a href="{{.Path}}"{{if .Active}} class="on"{{end}}>{{.Icon}}{{.Title}}{{if .Count}}<span class="cnt">{{.Count}}</span>{{end}}</a>{{end}}
   </nav>
   <div class="me">
     <span class="av">{{.Initials}}</span>

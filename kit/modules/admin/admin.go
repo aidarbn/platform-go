@@ -93,7 +93,30 @@ type Page struct {
 	Path    string       // path inside the panel, "/orders"
 	Roles   []string     // who may open it; empty means any signed in user
 	Handler http.Handler // the page itself
+
+	// Group is the heading of the menu section the page sits in. Pages without a group
+	// stand right after the overview; groups follow in the order they were first used.
+	// A group named like the panel's own "System" group joins it.
+	Group string
+	// Icon is a name from the built-in set (see Icons). Empty gives a neutral icon; an
+	// unknown name panics when the page is added.
+	Icon string
+	// Count, when set, puts a badge with a number next to the item. It is called on
+	// every render of the menu, only for pages this account may open, so keep it cheap
+	// or cache it. Zero and less show no badge.
+	Count Counter
 }
+
+// Counter gives the number for the badge of a menu item.
+type Counter interface {
+	Count(r *http.Request) int
+}
+
+// CountFunc turns a function into a Counter.
+type CountFunc func(r *http.Request) int
+
+// Count calls f.
+func (f CountFunc) Count(r *http.Request) int { return f(r) }
 
 // Registry holds the project pages. It lives in the container, and AddPage fills it
 // from wireDomain, before the modules start.
@@ -115,6 +138,9 @@ func (r *Registry) Add(p Page) {
 	}
 	if err := validatePagePath(p.Path); err != nil {
 		panic(err.Error())
+	}
+	if !validIcon(p.Icon) {
+		panic(fmt.Sprintf("admin: the page %q has an unknown icon %q: see admin.Icons()", p.Path, p.Icon))
 	}
 	r.pages = append(r.pages, p)
 }

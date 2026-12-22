@@ -8,6 +8,7 @@ stage: building
 mode: full
 profile: default
 created: 2026-12-22
+pr: https://github.com/aidarbn/platform-go/pull/42
 ---
 
 # GEN-21166: platform-go: новый вид админки — меню с группами, иконками и счётчиками, готовые блоки страниц
@@ -79,3 +80,4 @@ created: 2026-12-22
 - 2026-12-22: заход 1–2: Гейт A без вопросов (есть макет), черновик плана 6 стадий на Гейт B
 - 2026-12-22: план утверждён (6 стадий)
 - 2026-12-22: build — старт
+- 2026-12-22: build — стадия 1 закоммичена (002487f); draft-PR https://github.com/aidarbn/platform-go/pull/42
