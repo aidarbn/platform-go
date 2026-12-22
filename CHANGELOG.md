@@ -2,9 +2,9 @@
 
 Changes by release. What a project or its clients see differently, with how to keep the old behaviour, is in [docs/upgrades.md](docs/upgrades.md#behaviour-changes); manual steps of an upgrade are there too. Releases before v0.11.0 are described only there.
 
-## Unreleased
+## v0.15.0
 
-Backward compatible: `admin.Role` gets a field, nothing else of the API changes.
+Upgrade with `platformgo upgrade v0.15.0`. Backward compatible: `admin.Role` gets a field, nothing else of the API changes.
 
 ### Added
 
