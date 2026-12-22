@@ -4,7 +4,7 @@ title: autogas-kit: роли кабинета admin и distributor
 url: https://app.notion.com/p/autogas-kit-admin-distributor-43e15785aa0981c3a882d7e73b3cdcde
 branch: feature/GEN-21134
 base: main
-stage: built
+stage: shipped
 mode: full
 profile: default
 created: 2026-12-22
@@ -69,3 +69,5 @@ admin может всё, как раньше.
 - 2026-12-22: план утверждён (3 стадии)
 - 2026-12-22: build — старт
 - 2026-12-22: build — built
+- 2026-12-22: check — 0 blocking, 1 nit (гонка read-then-write: админ, выданный целевому аккаунту параллельно, может быть затёрт менеджером; эскалации нет); доки: обновлены в build; сценарий ✓ (httptest + postgres:18, apicheck compatible)
+- 2026-12-22: ship — go
