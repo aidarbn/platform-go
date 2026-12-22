@@ -81,11 +81,12 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /settings", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.showSettings)))
 	mux.Handle("POST /settings/set", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.setSetting)))
 	mux.Handle("POST /settings/reset", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.resetSetting)))
-	mux.Handle("GET /users", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.showUsers)))
-	mux.Handle("POST /users/create", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.createUser)))
-	mux.Handle("POST /users/update", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.updateUser)))
-	mux.Handle("POST /users/toggle", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.toggleUser)))
-	mux.Handle("POST /users/delete", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.deleteUser)))
+	managers := s.roles.managers()
+	mux.Handle("GET /users", s.guard(managers, http.HandlerFunc(s.showUsers)))
+	mux.Handle("POST /users/create", s.guard(managers, http.HandlerFunc(s.createUser)))
+	mux.Handle("POST /users/update", s.guard(managers, http.HandlerFunc(s.updateUser)))
+	mux.Handle("POST /users/toggle", s.guard(managers, http.HandlerFunc(s.toggleUser)))
+	mux.Handle("POST /users/delete", s.guard(managers, http.HandlerFunc(s.deleteUser)))
 	mux.Handle("GET /audit", s.guard([]string{adminx.RoleAdmin}, http.HandlerFunc(s.showAudit)))
 
 	for _, p := range s.pages {
@@ -303,19 +304,21 @@ func (s *server) showUsers(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	full := user.Has(adminx.RoleAdmin)
 	rows := make([]userRow, 0, len(users))
 	for _, u := range users {
-		rows = append(rows, userRow{User: u, Choices: s.roleChoices(u.Roles)})
+		rows = append(rows, userRow{User: u, Choices: s.roleChoices(u.Roles, full), ReadOnly: !full && u.Has(adminx.RoleAdmin)})
 	}
 	s.render(w, r, user, "users", s.t("Accounts"), map[string]any{
-		"Users": rows, "NewChoices": s.roleChoices(nil), "Catalog": s.roles.roles,
+		"Users": rows, "NewChoices": s.roleChoices(nil, full), "Catalog": s.roles.roles,
 	})
 }
 
 // userRow is an account in the list with the role checkboxes of its form.
 type userRow struct {
 	adminx.User
-	Choices []roleChoice
+	Choices  []roleChoice
+	ReadOnly bool // an admin account seen without admin: no forms
 }
 
 // roleChoice is a role checkbox: what the role is for, the pages it opens and whether
@@ -328,9 +331,13 @@ type roleChoice struct {
 
 // roleChoices lists every role an account may have, with the ones it has checked. A role
 // the account has but the project no longer knows stays on the list, marked unknown.
-func (s *server) roleChoices(have []string) []roleChoice {
+// Without withAdmin the admin box is left out: that account may not give the role.
+func (s *server) roleChoices(have []string, withAdmin bool) []roleChoice {
 	out := make([]roleChoice, 0, len(s.roles.roles))
 	for _, r := range s.roles.roles {
+		if r.Builtin && !withAdmin {
+			continue
+		}
 		out = append(out, roleChoice{Name: r.Name, Description: r.Description, Pages: s.rolePages(r), Checked: slices.Contains(have, r.Name)})
 	}
 	for _, name := range have {
@@ -374,6 +381,10 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 		s.back(w, r, "users", "", err.Error())
 		return
 	}
+	if !actor.Has(adminx.RoleAdmin) && slices.Contains(roles, adminx.RoleAdmin) {
+		s.back(w, r, "users", "", s.t(errNoAdminGrant))
+		return
+	}
 	created, err := s.auth.CreateAccount(r.Context(), adminx.NewAccount{
 		Email: r.FormValue("email"), Phone: r.FormValue("phone"), Username: r.FormValue("username"),
 		Password: r.FormValue("password"), Roles: roles,
@@ -393,6 +404,10 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		s.back(w, r, "users", "", err.Error())
 		return
 	}
+	if s.touchesAdmin(actor, target) {
+		s.back(w, r, "users", "", s.t(errAdminAccount))
+		return
+	}
 	// The form of the page always sends roles_form: with no box checked there is no
 	// roles field at all. A request without it (an old client) leaves the roles alone.
 	roles, details := target.Roles, "logins"
@@ -404,6 +419,16 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		// Taking admin from yourself would drop you out of this page.
 		if target.ID == actor.ID && slices.Contains(target.Roles, adminx.RoleAdmin) && !slices.Contains(roles, adminx.RoleAdmin) {
 			s.back(w, r, "users", "", s.t("you cannot take the admin role from your own account"))
+			return
+		}
+		if !actor.Has(adminx.RoleAdmin) && slices.Contains(roles, adminx.RoleAdmin) {
+			s.back(w, r, "users", "", s.t(errNoAdminGrant))
+			return
+		}
+		// Taking the right to this page from yourself would drop you out of it too.
+		managers := s.roles.managers()
+		if target.ID == actor.ID && actor.HasAny(managers) && !(adminx.User{Roles: roles}).HasAny(managers) {
+			s.back(w, r, "users", "", s.t("you cannot take the right to manage accounts from your own account"))
 			return
 		}
 		details = "logins; roles: " + strings.Join(roles, ", ")
@@ -426,6 +451,11 @@ func (s *server) toggleUser(w http.ResponseWriter, r *http.Request) {
 	target, err := s.formUser(r)
 	if err != nil {
 		s.back(w, r, "users", "", err.Error())
+		return
+	}
+
+	if s.touchesAdmin(actor, target) {
+		s.back(w, r, "users", "", s.t(errAdminAccount))
 		return
 	}
 
@@ -455,6 +485,10 @@ func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		s.back(w, r, "users", "", err.Error())
 		return
 	}
+	if s.touchesAdmin(actor, target) {
+		s.back(w, r, "users", "", s.t(errAdminAccount))
+		return
+	}
 	if target.ID == actor.ID {
 		s.back(w, r, "users", "", s.t("you cannot delete your own account"))
 		return
@@ -465,6 +499,16 @@ func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	s.record(r, actor, adminx.ActionUserDelete, target.Name(), "")
 	s.back(w, r, "users", fmt.Sprintf(s.t("%s deleted"), target.Name()), "")
+}
+
+const (
+	errNoAdminGrant = "only an admin can give the admin role"
+	errAdminAccount = "only an admin can change an admin account"
+)
+
+// touchesAdmin reports whether an actor without admin goes for an admin account.
+func (s *server) touchesAdmin(actor, target adminx.User) bool {
+	return !actor.Has(adminx.RoleAdmin) && target.Has(adminx.RoleAdmin)
 }
 
 func (s *server) formUser(r *http.Request) (adminx.User, error) {
@@ -585,6 +629,8 @@ func (s *server) nav(r *http.Request, user adminx.User) []navItem {
 			navItem{Title: s.t("Accounts"), Path: "/users"},
 			navItem{Title: s.t("Audit"), Path: "/audit"},
 		)
+	} else if user.HasAny(s.roles.managers()) {
+		items = append(items, navItem{Title: s.t("Accounts"), Path: "/users"})
 	}
 	var project []navItem
 	for _, p := range s.pages {
