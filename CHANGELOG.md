@@ -2,6 +2,20 @@
 
 Changes by release. What a project or its clients see differently, with how to keep the old behaviour, is in [docs/upgrades.md](docs/upgrades.md#behaviour-changes); manual steps of an upgrade are there too. Releases before v0.11.0 are described only there.
 
+## v0.17.0
+
+Upgrade with `platformgo upgrade v0.17.0`. Backward compatible: only additions to the API; a table without the new fields is drawn as before.
+
+### Added
+
+- `modules/admin`: `Table.Sort` (`admin.TableSort`) turns the headers of the columns that have a key into links with the direction arrow and `aria-sort`; a click on the active column reverses the direction. The project sorts the rows and builds the addresses.
+- `modules/admin`: `Table.Filters` draws a second row of the table head with the project's own cells (inputs, selects).
+- `modules/admin`: `admin.Pager` - the line "Back / Page N of M / Forward" under a table; the texts can be set by the project.
+
+### Changed
+
+- `modules/admin`: the scrollbar of the side menu is thin and dark, like the menu (it was the light system one).
+
 ## v0.16.0
 
 Upgrade with `platformgo upgrade v0.16.0`. Backward compatible: only additions to the API. The panel gets a new look by default and the menu order changes, see docs/upgrades.md.

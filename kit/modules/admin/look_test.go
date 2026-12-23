@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -51,5 +52,13 @@ func TestLogoText(t *testing.T) {
 	}
 	if got := logoText("", "—"); got != "A" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestMenuScrollbarIsThinAndDark(t *testing.T) {
+	for _, want := range []string{"scrollbar-width: thin", "scrollbar-color: var(--side-2)", ".side nav::-webkit-scrollbar-thumb"} {
+		if !strings.Contains(pageSrc, want) {
+			t.Errorf("menu css lacks %q", want)
+		}
 	}
 }

@@ -50,6 +50,11 @@ pre code, .secret code { background: none; padding: 0; }
 .brand .caption { display: block; font-weight: 500; font-size: 11px; color: var(--side-muted); }
 .side nav { display: flex; flex-direction: column; gap: 2px; flex: 1; overflow-y: auto; min-height: 0; }
 .side nav .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--side-muted); padding: .7rem .65rem .25rem; }
+.side nav { scrollbar-width: thin; scrollbar-color: var(--side-2) transparent; }
+.side nav::-webkit-scrollbar { width: 6px; height: 6px; }
+.side nav::-webkit-scrollbar-track { background: transparent; }
+.side nav::-webkit-scrollbar-thumb { background: var(--side-2); border-radius: 3px; }
+.side nav::-webkit-scrollbar-thumb:hover { background: var(--side-muted); }
 .side nav a { display: flex; align-items: center; gap: .65rem; padding: .5rem .65rem; border-radius: 8px; color: var(--side-text); font-weight: 500; text-decoration: none; }
 .side nav a svg { width: 17px; height: 17px; opacity: .75; flex: none; }
 .side nav a:hover { background: var(--side-2); }
@@ -128,6 +133,11 @@ td.row > form { display: inline-block; margin: 0 .35rem .35rem 0; }
 .panel-h { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; padding: .85rem 1.1rem; border-bottom: 1px solid var(--line); }
 .panel-h h2 { font-size: 15px; margin: 0; font-weight: 650; }
 .panel-h .sp { flex: 1; }
+th a.sort { color: inherit; text-decoration: none; white-space: nowrap; }
+th a.sort i { font-style: normal; color: var(--accent); }
+tr.filters > th { padding: .4rem .6rem; font-weight: 400; background: var(--surface); }
+tr.filters input, tr.filters select { width: 100%; padding: .3rem .45rem; font-size: 12px; }
+.pager { display: flex; align-items: center; justify-content: center; gap: .9rem; padding: .8rem; color: var(--muted); font-size: 13px; }
 .panel table { border: 0; border-radius: 0; box-shadow: none; margin: 0; }
 .panel tr:first-child > th:first-child, .panel tr:first-child > th:last-child { border-radius: 0; }
 .panel-b { padding: 1rem 1.1rem; }
