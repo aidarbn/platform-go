@@ -163,3 +163,52 @@ func TestRenderKeepsPlainTitle(t *testing.T) {
 		t.Errorf("plain header changed:\n%s", body)
 	}
 }
+
+func TestTablePlainHasNoSortOrFilters(t *testing.T) {
+	got := admin.Table{Columns: []string{"a", "b"}, Rows: [][]template.HTML{{"1", "2"}}}.HTML()
+	contains(t, got, "<th>a</th><th>b</th>")
+	for _, no := range []string{"sort", "filters", "aria-sort"} {
+		if strings.Contains(string(got), no) {
+			t.Errorf("plain table has %q: %s", no, got)
+		}
+	}
+}
+
+func TestTableSortHeaders(t *testing.T) {
+	href := func(key string, desc bool) string {
+		d := "asc"
+		if desc {
+			d = "desc"
+		}
+		return "/x?sort=" + key + "&dir=" + d
+	}
+	cols := []string{"Serial", "Name", "Plain"}
+	keys := []string{"serial", "name", ""}
+	asc := admin.Table{Columns: cols, Sort: &admin.TableSort{Keys: keys, Key: "serial", Href: href}}.HTML()
+	contains(t, asc, `<th aria-sort="ascending"><a class="sort" href="/x?sort=serial&amp;dir=desc">Serial <i>↑</i></a></th>`,
+		`<a class="sort" href="/x?sort=name&amp;dir=asc">Name</a>`, "<th>Plain</th>")
+	desc := admin.Table{Columns: cols, Sort: &admin.TableSort{Keys: keys, Key: "serial", Desc: true, Href: href}}.HTML()
+	contains(t, desc, `aria-sort="descending"`, `href="/x?sort=serial&amp;dir=asc"`, "↓")
+}
+
+func TestTableFiltersRow(t *testing.T) {
+	got := admin.Table{Columns: []string{"a", "b", "c"}, Filters: []template.HTML{`<input name="a">`}}.HTML()
+	contains(t, got, `<tr class="filters"><th><input name="a"></th><th></th><th></th></tr>`)
+}
+
+func TestPager(t *testing.T) {
+	href := func(p int) string { return fmt.Sprintf("/x?page=%d&q=<a>", p) }
+	if got := (admin.Pager{Page: 1, Pages: 1, Href: href}).HTML(); got != "" {
+		t.Errorf("one page draws a pager: %s", got)
+	}
+	first := admin.Pager{Page: 1, Pages: 3, Href: href}.HTML()
+	contains(t, first, "Page 1 of 3", `page=2&amp;q=%3ca%3e`, ">Forward<")
+	if strings.Contains(string(first), ">Back<") {
+		t.Errorf("first page has Back: %s", first)
+	}
+	last := admin.Pager{Page: 9, Pages: 3, Href: href, Prev: "Назад", Next: "Вперёд", Of: "Стр. %d из %d"}.HTML()
+	contains(t, last, "Стр. 3 из 3", ">Назад<", "page=2")
+	if strings.Contains(string(last), "Вперёд") {
+		t.Errorf("last page has Next: %s", last)
+	}
+}

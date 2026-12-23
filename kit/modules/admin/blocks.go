@@ -2,6 +2,7 @@ package admin
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"hash/fnv"
 	"html/template"
@@ -147,6 +148,32 @@ type Table struct {
 	Columns []string
 	Rows    [][]template.HTML
 	Empty   string // shown when there are no rows
+	// Sort makes the headers of the columns that have a key clickable; nil keeps plain headers.
+	Sort *TableSort
+	// Filters is a second row of the head: one cell per column, HTML of the project (an input,
+	// a select). An empty cell stays empty. Nil draws no row.
+	Filters []template.HTML
+}
+
+// TableSort describes the sorting of a Table. The project sorts the rows itself; the table
+// only draws the headers and the links.
+type TableSort struct {
+	Keys []string // the sort key of each column, "" for a column that does not sort
+	Key  string   // the key the rows are sorted by now
+	Desc bool     // the rows are sorted from the largest to the smallest
+	// Href is the address of the page sorted by key in the given direction; the project keeps
+	// its filters in it.
+	Href func(key string, desc bool) string
+}
+
+// Pager is the line under a table: the previous and the next page and "Page N of M".
+// Nothing is drawn for one page or fewer.
+type Pager struct {
+	Page  int // the current page, from 1
+	Pages int // how many pages there are
+	Href  func(page int) string
+	// The texts; empty ones are English ("Back", "Forward", "Page %d of %d").
+	Prev, Next, Of string
 }
 
 // Person is an avatar with initials, a name and a line under it (a phone, a login).
@@ -171,7 +198,8 @@ var blockTmpl = template.Must(template.New("blocks").Funcs(template.FuncMap{
 {{define "status"}}<span class="pill {{.Pill}}">{{.Text}}</span>{{end}}
 {{define "stats"}}<div class="cards">{{range .}}<div class="card"><div class="lbl">{{if .Icon}}<span class="ic{{.ToneClass}}">{{icon .Icon}}</span>{{end}}{{.Label}}</div><div class="val">{{.Value}}</div>{{with .Note}}<div class="note">{{.}}</div>{{end}}</div>{{end}}</div>{{end}}
 {{define "panel"}}<div class="panel">{{if or .Title .Tabs .Search .ActionLinks}}<div class="panel-h">{{with .Title}}<h2>{{.}}</h2>{{end}}{{with .Tabs}}<div class="tabs">{{range .}}<a href="{{.Href}}"{{if .Active}} class="on"{{end}}>{{.Title}}{{if .Count}}<i>{{.Count}}</i>{{end}}</a>{{end}}</div>{{end}}<div class="sp"></div>{{with .Search}}<form class="search" method="get">{{icon "search"}}<input type="search" name="{{.Name}}" value="{{.Value}}" placeholder="{{.Placeholder}}"></form>{{end}}{{range .ActionLinks}}{{template "button" .}}{{end}}</div>{{end}}{{.Body}}</div>{{end}}
-{{define "table"}}<table>{{if .Columns}}<thead><tr>{{range .Columns}}<th>{{.}}</th>{{end}}</tr></thead>{{end}}<tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{else}}<tr><td class="muted" colspan="{{.Span}}">{{.Empty}}</td></tr>{{end}}</tbody></table>{{end}}
+{{define "table"}}<table>{{if .Columns}}<thead><tr>{{range .Heads}}<th{{with .Aria}} aria-sort="{{.}}"{{end}}>{{if .Href}}<a class="sort" href="{{.Href}}">{{.Title}}{{with .Arrow}} <i>{{.}}</i>{{end}}</a>{{else}}{{.Title}}{{end}}</th>{{end}}</tr>{{if .Filters}}<tr class="filters">{{range .Filters}}<th>{{.}}</th>{{end}}</tr>{{end}}</thead>{{end}}<tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{else}}<tr><td class="muted" colspan="{{.Span}}">{{.Empty}}</td></tr>{{end}}</tbody></table>{{end}}
+{{define "pager"}}<div class="pager">{{if .PrevHref}}<a class="btn ghost sm" href="{{.PrevHref}}">{{.Prev}}</a>{{end}}<span>{{.Label}}</span>{{if .NextHref}}<a class="btn ghost sm" href="{{.NextHref}}">{{.Next}}</a>{{end}}</div>{{end}}
 {{define "person"}}<div class="who"><div class="av" style="background:{{.Color}}">{{.Initials}}</div><div><b>{{.Name}}</b>{{with .Sub}}<span>{{.}}</span>{{end}}</div></div>{{end}}
 {{define "fields"}}<dl class="kv">{{range .}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}</dl>{{end}}
 {{define "header"}}{{with .Crumbs}}<div class="crumbs">{{range $i, $c := .}}{{if $i}} / {{end}}{{if $c.Href}}<a href="{{$c.Href}}">{{$c.Title}}</a>{{else}}{{$c.Title}}{{end}}{{end}}</div>{{end}}<div class="top"><div><h1>{{.Title}}{{with .StatusHTML}} <span style="vertical-align:middle">{{.}}</span>{{end}}</h1>{{with .Subtitle}}<div class="sub">{{.}}</div>{{end}}</div><div class="sp"></div>{{range .ActionLinks}}{{template "button" .}}{{end}}</div>{{end}}
@@ -236,10 +264,56 @@ func (p Panel) HTML() template.HTML {
 
 // HTML draws the table.
 func (t Table) HTML() template.HTML {
+	heads := make([]headView, len(t.Columns))
+	for i, c := range t.Columns {
+		heads[i] = headView{Title: c}
+		if t.Sort == nil || t.Sort.Href == nil || i >= len(t.Sort.Keys) || t.Sort.Keys[i] == "" {
+			continue
+		}
+		key := t.Sort.Keys[i]
+		if key != t.Sort.Key {
+			heads[i].Href = t.Sort.Href(key, false)
+			continue
+		}
+		heads[i].Href = t.Sort.Href(key, !t.Sort.Desc)
+		heads[i].Aria, heads[i].Arrow = "ascending", "↑"
+		if t.Sort.Desc {
+			heads[i].Aria, heads[i].Arrow = "descending", "↓"
+		}
+	}
+	filters := t.Filters
+	for len(filters) > 0 && len(filters) < len(t.Columns) {
+		filters = append(filters[:len(filters):len(filters)], "")
+	}
 	return renderBlock("table", struct {
 		Table
-		Span int
-	}{t, max(len(t.Columns), 1)})
+		Heads   []headView
+		Filters []template.HTML
+		Span    int
+	}{t, heads, filters, max(len(t.Columns), 1)})
+}
+
+type headView struct {
+	Title, Href, Aria, Arrow string
+}
+
+// HTML draws the pager.
+func (p Pager) HTML() template.HTML {
+	if p.Pages <= 1 || p.Href == nil {
+		return ""
+	}
+	page := min(max(p.Page, 1), p.Pages)
+	v := struct{ PrevHref, NextHref, Prev, Next, Label string }{
+		Prev: cmp.Or(p.Prev, "Back"), Next: cmp.Or(p.Next, "Forward"),
+		Label: fmt.Sprintf(cmp.Or(p.Of, "Page %d of %d"), page, p.Pages),
+	}
+	if page > 1 {
+		v.PrevHref = p.Href(page - 1)
+	}
+	if page < p.Pages {
+		v.NextHref = p.Href(page + 1)
+	}
+	return renderBlock("pager", v)
 }
 
 var avatarColors = []string{"#1e5fc8", "#0f8a5f", "#b8602b", "#7a4bc2", "#0d7f9a", "#b23a68", "#5b6b7f", "#8a7a1a"}
